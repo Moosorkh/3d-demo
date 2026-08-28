@@ -1,0 +1,1139 @@
+"use client";
+
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { Canvas, ThreeEvent, useFrame } from "@react-three/fiber";
+import {
+  CameraControls,
+  CameraControlsImpl,
+  Center,
+  ContactShadows,
+  Environment,
+  Html,
+  RoundedBox,
+  Sparkles,
+  useCursor,
+  useGLTF,
+  useTexture,
+} from "@react-three/drei";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Compass,
+  Info,
+  LocateFixed,
+  Menu,
+  Minus,
+  MousePointer2,
+  Move3D,
+  Plus,
+  Rotate3D,
+  ShoppingBag,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import * as THREE from "three";
+
+type ViewName = "overview" | "new" | "apparel" | "accessories" | "batteries";
+type Department = Exclude<ViewName, "overview">;
+type Product = {
+  id: string;
+  name: string;
+  category: string;
+  department: Department;
+  price: number;
+  image: string;
+  color: string;
+  description: string;
+  featured?: boolean;
+};
+
+const PRODUCTS: Product[] = [
+  { id: "resin", name: "Resin Work Shirt", category: "NEW DROP", department: "new", price: 49.95, image: "/products/resin.jpg", color: "#d8c4a6", featured: true, description: "A lightweight utility button-up built to move from workbench to weekend." },
+  { id: "jersey", name: "Dime F.C. Jersey", category: "APPAREL", department: "apparel", price: 79.95, image: "/products/jersey.jpg", color: "#a7d4c2", featured: true, description: "Match-day energy, everyday cut. Breathable construction with Dime F.C. detailing." },
+  { id: "worldwide", name: "Worldwide Tee", category: "APPAREL", department: "apparel", price: 39.95, image: "/products/worldwide.jpg", color: "#a8b9d6", featured: true, description: "A heavyweight cotton tee with a relaxed fit and worldwide artwork." },
+  { id: "hoodie", name: "10 Of 10 Hoodie", category: "APPAREL", department: "apparel", price: 89.95, image: "/products/hoodie.jpg", color: "#d6a1aa", featured: true, description: "Premium brushed fleece with a roomy silhouette and tonal Dime finish." },
+  { id: "glasses", name: "Ruby Shield Sunglasses", category: "EYEWEAR", department: "accessories", price: 29.95, image: "/products/glasses.jpg", color: "#e24650", description: "Reflective ruby shield lenses with UV protection and a lightweight wraparound frame." },
+  { id: "aquamarine", name: "Aquamarine Shield Sunglasses", category: "EYEWEAR", department: "accessories", price: 29.95, image: "/products/aquamarine.jpg", color: "#3fb8d8", description: "A cool gradient-blue shield lens, UV protection, and an easy all-day fit." },
+  { id: "blue-light-aviator", name: "Blue Light Aviator Glasses", category: "EYEWEAR", department: "accessories", price: 29.95, image: "/products/blue-light-aviator.webp", color: "#151817", description: "Limited-edition aviators with blue-light filtering lenses, a sculpted double bridge, and a protective hard case." },
+  { id: "hat", name: "Signature Snapback", category: "ACCESSORIES", department: "accessories", price: 39.95, image: "/products/hat.jpg", color: "#baa775", description: "Structured six-panel snapback finished with signature rope detail." },
+  { id: "bag", name: "Gunmetal Duffle", category: "ACCESSORIES", department: "accessories", price: 399.95, image: "/products/bag.jpg", color: "#77746f", description: "A monogram leather travel bag with gunmetal hardware and generous storage." },
+  { id: "battery", name: "Mini 5th Gen. Battery", category: "BATTERIES", department: "batteries", price: 29.95, image: "/products/battery.png", color: "#191919", description: "A compact 400mAh adjustable 510-thread device with five heat settings and USB-C charging." },
+];
+
+const VIEWS: Record<ViewName, { position: [number, number, number]; target: [number, number, number]; label: string }> = {
+  overview: { position: [9.6, 5.4, 11.2], target: [0, 1.45, -3.1], label: "STORE OVERVIEW" },
+  new: { position: [0.25, 2.7, 4.7], target: [0, 2.15, -7.7], label: "THE NEW DROP" },
+  apparel: { position: [-2.6, 2.35, 0.2], target: [-5.35, 1.85, -4.5], label: "APPAREL WALL" },
+  accessories: { position: [1.15, 2.25, 0.3], target: [4.15, 1.3, -3.15], label: "EYEWEAR & ACCESSORIES" },
+  batteries: { position: [1.3, 2.35, -2.1], target: [4.65, 1.55, -6.65], label: "BATTERY LAB" },
+};
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+const STORE_MOVEMENT_BOUNDS = new THREE.Box3(
+  new THREE.Vector3(-6.05, 0.55, -8.05),
+  new THREE.Vector3(6.05, 6.25, 5.15),
+);
+const STORE_TARGET_BOUNDS = STORE_MOVEMENT_BOUNDS.clone().expandByScalar(4.5);
+const FIRST_PERSON_LOOK_DISTANCE = 4;
+const FLOOR_TRAVEL_MIN_EYE_HEIGHT = 1.65;
+type CameraMoveDirection = "left" | "right" | "forward" | "back" | "up" | "down";
+
+function isFirstPersonLookAction(action: number) {
+  const lookActions = [
+    CameraControlsImpl.ACTION.ROTATE,
+    CameraControlsImpl.ACTION.TOUCH_ROTATE,
+    CameraControlsImpl.ACTION.TOUCH_DOLLY_ROTATE,
+    CameraControlsImpl.ACTION.TOUCH_ZOOM_ROTATE,
+  ];
+  return lookActions.some((lookAction) => (action & lookAction) === lookAction);
+}
+
+function isEditableKeyboardTarget(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.closest("textarea, select, [contenteditable='true'], [contenteditable='plaintext-only']")) return true;
+  const input = target.closest("input");
+  if (!input) return false;
+  return !["button", "submit", "reset", "checkbox", "radio", "range", "color", "file", "image"].includes(input.type);
+}
+
+function clampCameraTranslation(delta: THREE.Vector3, position: THREE.Vector3) {
+  const result = delta.clone();
+  (["x", "y", "z"] as const).forEach((axis) => {
+    if (result[axis] > 0) {
+      result[axis] = Math.min(result[axis], Math.max(0, STORE_MOVEMENT_BOUNDS.max[axis] - position[axis]));
+    } else if (result[axis] < 0) {
+      result[axis] = Math.max(result[axis], Math.min(0, STORE_MOVEMENT_BOUNDS.min[axis] - position[axis]));
+    }
+  });
+  return result;
+}
+
+class ModelBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() { return this.state.failed ? this.props.fallback : this.props.children; }
+}
+
+function ProductFrame({ product, position, rotation = [0, 0, 0], size = [1.87, 2.5], onSelect }: {
+  product: Product;
+  position: [number, number, number];
+  rotation?: [number, number, number];
+  size?: [number, number];
+  onSelect: (product: Product) => void;
+}) {
+  const texture = useTexture(product.image);
+  const group = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  texture.colorSpace = THREE.SRGBColorSpace;
+
+  useFrame((state, delta) => {
+    if (!group.current) return;
+    group.current.position.z = THREE.MathUtils.damp(group.current.position.z, hovered ? 0.12 : 0, 8, delta);
+    group.current.rotation.y = THREE.MathUtils.damp(group.current.rotation.y, hovered ? Math.sin(state.clock.elapsedTime * 2) * 0.035 : 0, 7, delta);
+  });
+
+  return (
+    <group position={position} rotation={rotation}>
+      <group ref={group}>
+        <mesh position={[0, 0, -0.055]} castShadow>
+          <boxGeometry args={[size[0] + 0.16, size[1] + 0.17, 0.12]} />
+          <meshStandardMaterial color={hovered ? "#d7ff3f" : "#171714"} roughness={0.48} />
+        </mesh>
+        <mesh
+          position={[0, 0, 0.03]}
+          onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }}
+          onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
+          onPointerOut={() => setHovered(false)}
+        >
+          <planeGeometry args={size} />
+          <meshBasicMaterial map={texture} toneMapped={false} />
+        </mesh>
+        <Html position={[-size[0] / 2, -size[1] / 2 - 0.2, 0.1]} transform distanceFactor={4.2} style={{ pointerEvents: "none" }}>
+          <div className="frame-label"><b>{product.name}</b><span>${product.price.toFixed(2)}</span></div>
+        </Html>
+      </group>
+    </group>
+  );
+}
+
+function CeilingFan({ position, speed = 1 }: { position: [number, number, number]; speed?: number }) {
+  const blades = useRef<THREE.Group>(null);
+  useFrame((_, delta) => { if (blades.current) blades.current.rotation.y += delta * speed; });
+  return (
+    <group position={position}>
+      <mesh position={[0, 0.2, 0]}><cylinderGeometry args={[0.06, 0.06, 0.45, 10]} /><meshStandardMaterial color="#343635" metalness={0.75} /></mesh>
+      <group ref={blades}>
+        <mesh><cylinderGeometry args={[0.17, 0.2, 0.16, 16]} /><meshStandardMaterial color="#555957" metalness={0.8} /></mesh>
+        {[0, 1, 2, 3].map((i) => <mesh key={i} rotation={[0, i * Math.PI / 2, 0]} position={[Math.sin(i * Math.PI / 2) * 0.65, 0, Math.cos(i * Math.PI / 2) * 0.65]}>
+          <boxGeometry args={[0.2, 0.035, 1.05]} /><meshStandardMaterial color="#4a4d4b" roughness={0.38} metalness={0.5} />
+        </mesh>)}
+      </group>
+    </group>
+  );
+}
+
+function ConcreteCounter() {
+  const veins = [
+    [-1.72, 0.32, -0.22, 1.18],
+    [-0.95, 0.9, 0.38, 0.92],
+    [-0.24, 0.45, -0.5, 1.34],
+    [0.55, 0.78, 0.26, 1.08],
+    [1.38, 0.34, -0.34, 0.72],
+  ] as const;
+  return (
+    <group position={[-3.65, 0, -1.05]}>
+      <RoundedBox args={[4.35, 1.38, 1.62]} radius={0.06} smoothness={4} position={[0, 0.7, 0]} castShadow>
+        <meshPhysicalMaterial color="#aaa398" roughness={0.58} clearcoat={0.16} clearcoatRoughness={0.7} />
+      </RoundedBox>
+      {veins.map(([x, y, rotation, width], index) => <mesh key={index} position={[x, y, 0.817]} rotation={[0, 0, rotation]}>
+        <planeGeometry args={[width, index % 2 ? 0.018 : 0.025]} /><meshBasicMaterial color={index % 2 ? "#d5cec3" : "#79736a"} transparent opacity={0.48} />
+      </mesh>)}
+      <mesh position={[0, 1.42, 0]} castShadow><boxGeometry args={[4.5, 0.09, 1.75]} /><meshStandardMaterial color="#d7d2c9" roughness={0.28} /></mesh>
+      <mesh position={[1.42, 1.76, 0]} rotation={[0, -0.15, 0]}><boxGeometry args={[0.64, 0.64, 0.07]} /><meshStandardMaterial color="#141413" /></mesh>
+      <group position={[-1.05, 1.75, 0]}>
+        <RoundedBox args={[1.55, 0.68, 1.12]} radius={0.035} smoothness={3}><meshPhysicalMaterial color="#dae2df" transparent opacity={0.22} roughness={0.08} transmission={0.62} /></RoundedBox>
+        {[-0.42, 0, 0.42].map((x, index) => <group key={x} position={[x, -0.2, 0]}>
+          <RoundedBox args={[0.28, 0.18 + index * 0.04, 0.42]} radius={0.035} smoothness={3}><meshStandardMaterial color={["#d7ff3f", "#e45b63", "#20211f"][index]} roughness={0.52} /></RoundedBox>
+          <mesh position={[0, 0.12 + index * 0.02, 0]}><boxGeometry args={[0.18, 0.012, 0.3]} /><meshStandardMaterial color="#f1eee7" /></mesh>
+        </group>)}
+      </group>
+      <Html position={[0.2, 0.77, 0.84]} center transform distanceFactor={5.5} style={{ pointerEvents: "none" }}><div className="counter-mark">DIME.</div></Html>
+      <mesh position={[0, 0.12, 0.84]}><boxGeometry args={[4.12, 0.11, 0.05]} /><meshStandardMaterial color="#fff2c6" emissive="#ffd674" emissiveIntensity={3} /></mesh>
+      <pointLight position={[0, 0.28, 0.95]} color="#ffdd9a" intensity={1.4} distance={3.5} />
+    </group>
+  );
+}
+
+type GarmentKind = "work" | "jersey" | "tee" | "hoodie";
+
+function GarmentFallback({ color, accent, kind }: { color: string; accent: string; kind: GarmentKind }) {
+  return (
+    <group>
+      <RoundedBox args={[0.075, 0.84, 0.58]} radius={0.055} smoothness={3} castShadow><meshStandardMaterial color={color} roughness={0.8} /></RoundedBox>
+      <RoundedBox args={[0.06, 0.48, 0.2]} radius={0.04} smoothness={2} position={[0, 0.08, 0.36]} rotation={[0.2, 0, 0]}><meshStandardMaterial color={color} roughness={0.8} /></RoundedBox>
+      <RoundedBox args={[0.06, 0.48, 0.2]} radius={0.04} smoothness={2} position={[0, 0.08, -0.36]} rotation={[-0.2, 0, 0]}><meshStandardMaterial color={color} roughness={0.8} /></RoundedBox>
+      <mesh position={[0.047, -0.1, 0]}><boxGeometry args={[0.012, kind === "jersey" ? 0.34 : 0.18, kind === "work" ? 0.3 : 0.22]} /><meshStandardMaterial color={accent} roughness={0.54} /></mesh>
+    </group>
+  );
+}
+
+function DetailedHangingTshirt({ color }: { color: string }) {
+  const { scene } = useGLTF("/models/hanging-tshirt.glb");
+  const model = useMemo(() => {
+    const copy = scene.clone(true);
+    const fabric = new THREE.MeshStandardMaterial({ color, roughness: 0.76, metalness: 0.02, side: THREE.DoubleSide });
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.material = fabric;
+      object.castShadow = true;
+      object.receiveShadow = false;
+    });
+    return copy;
+  }, [color, scene]);
+  return <primitive object={model} />;
+}
+
+function GarmentDetails({ kind, accent }: { kind: GarmentKind; accent: string }) {
+  return (
+    <group position={[0.035, 0, 0]}>
+      {kind === "work" && <>
+        {[-0.15, 0.15].map((z) => <RoundedBox key={z} args={[0.014, 0.18, 0.22]} radius={0.018} smoothness={2} position={[0, 0.02, z]}><meshStandardMaterial color={accent} roughness={0.62} /></RoundedBox>)}
+        <mesh position={[0.009, -0.35, 0]}><boxGeometry args={[0.009, 0.018, 0.58]} /><meshStandardMaterial color="#eee9df" roughness={0.65} /></mesh>
+      </>}
+      {kind === "jersey" && <>
+        <mesh position={[0.006, 0.02, 0]}><boxGeometry args={[0.012, 0.48, 0.22]} /><meshStandardMaterial color={accent} roughness={0.58} /></mesh>
+        {[-0.27, 0.27].map((z) => <mesh key={z} position={[0.005, 0.08, z]}><boxGeometry args={[0.01, 0.52, 0.035]} /><meshStandardMaterial color="#e9dfca" roughness={0.62} /></mesh>)}
+      </>}
+      {kind === "tee" && <RoundedBox args={[0.014, 0.2, 0.3]} radius={0.025} smoothness={2} position={[0, -0.03, 0]}><meshStandardMaterial color={accent} roughness={0.56} /></RoundedBox>}
+      {kind === "hoodie" && <>
+        <mesh position={[0.004, 0.34, 0]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.16, 0.04, 10, 28, Math.PI * 1.72]} /><meshStandardMaterial color={accent} roughness={0.82} /></mesh>
+        {[-0.075, 0.075].map((z) => <mesh key={z} position={[0.018, 0.18, z]}><cylinderGeometry args={[0.008, 0.008, 0.3, 8]} /><meshStandardMaterial color="#eee9df" roughness={0.5} /></mesh>)}
+        <RoundedBox args={[0.014, 0.17, 0.34]} radius={0.028} smoothness={2} position={[0, -0.19, 0]}><meshStandardMaterial color={accent} roughness={0.8} /></RoundedBox>
+      </>}
+    </group>
+  );
+}
+
+function Garment({ product, color, accent, position, phase, kind, onSelect }: {
+  product: Product;
+  color: string;
+  accent: string;
+  position: [number, number, number];
+  phase: number;
+  kind: GarmentKind;
+  onSelect: (product: Product) => void;
+}) {
+  const garment = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  useFrame((state, delta) => {
+    if (!garment.current) return;
+    garment.current.rotation.x = Math.sin(state.clock.elapsedTime * 0.72 + phase) * 0.02;
+    garment.current.position.x = THREE.MathUtils.damp(garment.current.position.x, hovered ? position[0] + 0.12 : position[0], 8, delta);
+    const scale = THREE.MathUtils.damp(garment.current.scale.x, hovered ? 1.045 : 1, 9, delta);
+    garment.current.scale.setScalar(scale);
+  });
+  return (
+    <group
+      ref={garment}
+      position={position}
+      onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }}
+      onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
+      onPointerOut={() => setHovered(false)}
+    >
+      <ModelBoundary fallback={<GarmentFallback color={color} accent={accent} kind={kind} />}>
+        <Suspense fallback={<GarmentFallback color={color} accent={accent} kind={kind} />}>
+          <group rotation={[0, Math.PI / 2, 0]} scale={0.046}><Center><DetailedHangingTshirt color={color} /></Center></group>
+        </Suspense>
+      </ModelBoundary>
+      <GarmentDetails kind={kind} accent={accent} />
+      <mesh position={[0, 0.52, 0]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.085, 0.011, 7, 20, Math.PI * 1.45]} /><meshStandardMaterial color="#242624" metalness={0.78} roughness={0.24} /></mesh>
+      {hovered && <Html position={[0.38, 0.56, 0]} center distanceFactor={6.8} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>DETAIL 3D COLORWAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
+    </group>
+  );
+}
+
+function ApparelRack({ z, products, colors, onSelect }: { z: number; products: Product[]; colors: string[]; onSelect: (product: Product) => void }) {
+  const accents = ["#d7ff3f", "#b59a63", "#eee9df", "#9fbfd2"];
+  const kinds: GarmentKind[] = ["work", "jersey", "tee", "hoodie"];
+  return (
+    <group position={[-5.52, 0, z]}>
+      <mesh position={[0, 2.64, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.65, 12]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>
+      {[-1.7, 1.7].map((mount) => <mesh key={mount} position={[-0.42, 2.64, mount]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.026, 0.026, 0.82, 10]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>)}
+      {products.map((product, index) => <Garment key={`${z}-${product.id}-${index}`} product={product} color={colors[index]} accent={accents[index]} kind={kinds[index]} phase={index * 0.9} position={[0.11, 2.12, -1.25 + index * 0.64]} onSelect={onSelect} />)}
+    </group>
+  );
+}
+
+function SunglassesDisplay({ product, position, lensColor, onSelect }: { product: Product; position: [number, number, number]; lensColor: string; onSelect: (product: Product) => void }) {
+  const glasses = useRef<THREE.Group>(null);
+  const pulse = useRef<THREE.Mesh>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  useFrame((state, delta) => {
+    if (glasses.current) {
+      glasses.current.rotation.y += delta * (hovered ? 0.72 : 0.22);
+      glasses.current.position.y = 1.48 + Math.sin(state.clock.elapsedTime * 1.25) * 0.045 + (hovered ? 0.11 : 0);
+    }
+    if (pulse.current) {
+      const scale = 1 + ((state.clock.elapsedTime * 0.65) % 1) * 0.75;
+      pulse.current.scale.setScalar(scale);
+      (pulse.current.material as THREE.MeshBasicMaterial).opacity = 0.42 * (2 - scale);
+    }
+  });
+  return (
+    <group position={position} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+      <mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.72, 0.84, 1.24, 40]} /><meshStandardMaterial color="#bdb8ae" roughness={0.62} /></mesh>
+      <mesh position={[0, 1.26, 0]}><cylinderGeometry args={[0.67, 0.67, 0.06, 40]} /><meshStandardMaterial color="#e9e6de" metalness={0.1} roughness={0.22} /></mesh>
+      <mesh ref={pulse} position={[0, 1.29, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.42, 0.47, 48]} /><meshBasicMaterial color={lensColor} transparent opacity={0.35} depthWrite={false} /></mesh>
+      <group ref={glasses} position={[0, 1.48, 0]}>
+        <RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow>
+          <meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} />
+        </RoundedBox>
+        <mesh position={[0, 0.15, 0.06]}><boxGeometry args={[1.18, 0.055, 0.045]} /><meshStandardMaterial color="#141414" metalness={0.75} /></mesh>
+        <mesh position={[-0.58, 0.04, -0.3]} rotation={[0, -0.22, 0]}><boxGeometry args={[0.045, 0.045, 0.62]} /><meshStandardMaterial color="#151515" /></mesh>
+        <mesh position={[0.58, 0.04, -0.3]} rotation={[0, 0.22, 0]}><boxGeometry args={[0.045, 0.045, 0.62]} /><meshStandardMaterial color="#151515" /></mesh>
+      </group>
+      <Html position={[0, 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag ${hovered ? "active" : ""}`}><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      <spotLight position={[0, 3.2, 1]} target-position={[0, 1.2, 0]} color={lensColor} intensity={3.4} angle={0.34} penumbra={0.8} distance={5} />
+    </group>
+  );
+}
+
+function AviatorFallback() {
+  return (
+    <group scale={0.95}>
+      {[-0.31, 0.31].map((x) => <group key={x} position={[x, 0, 0]} scale={[1.16, 0.82, 1]}>
+        <mesh><torusGeometry args={[0.25, 0.035, 12, 38]} /><meshStandardMaterial color="#171918" metalness={0.72} roughness={0.2} /></mesh>
+        <mesh position={[0, 0, -0.012]}><circleGeometry args={[0.22, 38]} /><meshPhysicalMaterial color="#a7d9e8" transparent opacity={0.34} transmission={0.55} roughness={0.08} /></mesh>
+      </group>)}
+      <mesh position={[0, 0.02, 0]}><boxGeometry args={[0.18, 0.035, 0.035]} /><meshStandardMaterial color="#171918" metalness={0.72} /></mesh>
+      <mesh position={[-0.57, 0.02, -0.27]} rotation={[0, -0.23, 0]}><boxGeometry args={[0.035, 0.035, 0.6]} /><meshStandardMaterial color="#171918" /></mesh>
+      <mesh position={[0.57, 0.02, -0.27]} rotation={[0, 0.23, 0]}><boxGeometry args={[0.035, 0.035, 0.6]} /><meshStandardMaterial color="#171918" /></mesh>
+    </group>
+  );
+}
+
+function DetailedAviators() {
+  const { scene } = useGLTF("/models/aviator-khronos.glb");
+  const model = useMemo(() => {
+    const copy = scene.clone(true);
+    const frame = new THREE.MeshStandardMaterial({ color: "#111412", metalness: 0.78, roughness: 0.18 });
+    const lenses = new THREE.MeshPhysicalMaterial({ color: "#a9dded", metalness: 0.05, roughness: 0.06, transmission: 0.64, ior: 1.46, thickness: 0.012, clearcoat: 1, clearcoatRoughness: 0.04 });
+    const nosePads = new THREE.MeshPhysicalMaterial({ color: "#eef8f4", roughness: 0.12, transmission: 0.76, ior: 1.42, thickness: 0.008 });
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const name = object.name.toLowerCase();
+      object.material = name.includes("lens") ? lenses : name.includes("nose") ? nosePads : frame;
+      object.castShadow = !name.includes("lens");
+      object.receiveShadow = true;
+    });
+    return copy;
+  }, [scene]);
+  return <primitive object={model} />;
+}
+
+function AviatorDisplay({ product, position, onSelect }: { product: Product; position: [number, number, number]; onSelect: (product: Product) => void }) {
+  const model = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  useFrame((state, delta) => {
+    if (!model.current) return;
+    model.current.rotation.y += delta * (hovered ? 0.68 : 0.16);
+    model.current.position.y = 1.55 + Math.sin(state.clock.elapsedTime * 1.15) * 0.045 + (hovered ? 0.1 : 0);
+  });
+  return (
+    <group position={position} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+      <RoundedBox args={[1.55, 0.72, 1.05]} radius={0.08} smoothness={4} position={[0, 0.36, 0]} castShadow><meshStandardMaterial color="#242522" metalness={0.42} roughness={0.34} /></RoundedBox>
+      <mesh position={[0, 0.75, 0]}><boxGeometry args={[1.38, 0.05, 0.88]} /><meshStandardMaterial color="#d7ff3f" emissive="#a7d12d" emissiveIntensity={0.45} /></mesh>
+      <group ref={model} position={[0, 1.55, 0]}>
+        <ModelBoundary fallback={<AviatorFallback />}>
+          <Suspense fallback={<AviatorFallback />}>
+            <group scale={7.2} rotation={[0, Math.PI, 0]}><Center><DetailedAviators /></Center></group>
+          </Suspense>
+        </ModelBoundary>
+      </group>
+      <Html position={[0, 2.18, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag ${hovered ? "active" : ""}`}><span>NEW · TRUE 3D MODEL</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      <spotLight position={[0, 3.4, 1.1]} target-position={[0, 1.45, 0]} color="#b9ebff" intensity={3.1} angle={0.34} penumbra={0.85} distance={5} />
+    </group>
+  );
+}
+
+function SnapbackFallback({ color }: { color: string }) {
+  return (
+    <group>
+      <mesh castShadow><sphereGeometry args={[0.34, 28, 16, 0, Math.PI * 2, 0, Math.PI / 2]} /><meshStandardMaterial color={color} roughness={0.48} /></mesh>
+      <RoundedBox args={[0.44, 0.045, 0.34]} radius={0.08} smoothness={4} position={[-0.32, -0.02, 0]} castShadow><meshStandardMaterial color={color} roughness={0.42} /></RoundedBox>
+      <RoundedBox args={[0.012, 0.1, 0.18]} radius={0.018} smoothness={2} position={[-0.328, 0.08, 0]}><meshStandardMaterial color="#d7ff3f" roughness={0.55} /></RoundedBox>
+    </group>
+  );
+}
+
+function DetailedSnapback({ color }: { color: string }) {
+  const { scene } = useGLTF("/models/snapback-hat.glb");
+  const model = useMemo(() => {
+    const copy = scene.clone(true);
+    const fabric = new THREE.MeshPhysicalMaterial({ color, roughness: 0.44, metalness: 0.03, clearcoat: 0.28, clearcoatRoughness: 0.64 });
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.material = fabric;
+      object.castShadow = true;
+      object.receiveShadow = true;
+    });
+    return copy;
+  }, [color, scene]);
+  return <primitive object={model} />;
+}
+
+function SnapbackDisplay({ product, position, onSelect }: { product: Product; position: [number, number, number]; onSelect: (product: Product) => void }) {
+  const model = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  useFrame((_, delta) => {
+    if (!model.current) return;
+    model.current.rotation.y = THREE.MathUtils.damp(model.current.rotation.y, hovered ? -0.14 : 0, 7, delta);
+    model.current.position.y = THREE.MathUtils.damp(model.current.position.y, hovered ? 0.3 : 0.23, 8, delta);
+  });
+  return (
+    <group
+      position={position}
+      onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }}
+      onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
+      onPointerOut={() => setHovered(false)}
+    >
+      <RoundedBox args={[0.82, 0.09, 1.22]} radius={0.035} smoothness={3} castShadow><meshStandardMaterial color="#242622" metalness={0.5} roughness={0.34} /></RoundedBox>
+      <mesh position={[-0.4, 0.015, 0]}><boxGeometry args={[0.025, 0.035, 1.12]} /><meshStandardMaterial color="#d7ff3f" emissive="#a7ce32" emissiveIntensity={0.48} /></mesh>
+      <group ref={model} position={[0, 0.23, 0]}>
+        <ModelBoundary fallback={<SnapbackFallback color="#171919" />}>
+          <Suspense fallback={<SnapbackFallback color="#171919" />}>
+            <group scale={0.11}><Center><DetailedSnapback color="#171919" /></Center></group>
+          </Suspense>
+        </ModelBoundary>
+        <RoundedBox args={[0.012, 0.11, 0.21]} radius={0.018} smoothness={2} position={[-0.3, 0.055, 0]}><meshStandardMaterial color="#d7ff3f" roughness={0.58} /></RoundedBox>
+      </group>
+      <Html position={[-0.44, 0.78, 0]} center distanceFactor={6.5} style={{ pointerEvents: "none" }}><div className={`hero-tag dark ${hovered ? "active" : ""}`}><span>SCULPTED HEADWEAR</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      <spotLight position={[-1.6, 1.7, 0]} target-position={[0, 0.25, 0]} color="#e6f4ff" intensity={1.45} angle={0.42} penumbra={0.8} distance={4} />
+    </group>
+  );
+}
+
+function DuffleFallback() {
+  return (
+    <group>
+      <RoundedBox args={[1.15, 0.56, 0.56]} radius={0.12} smoothness={4} castShadow><meshStandardMaterial color="#5e615f" roughness={0.48} metalness={0.12} /></RoundedBox>
+      {[-0.32, 0.32].map((x) => <mesh key={x} position={[x, 0.31, 0]} rotation={[Math.PI / 2, 0, 0]}><torusGeometry args={[0.21, 0.035, 8, 24, Math.PI]} /><meshStandardMaterial color="#171817" roughness={0.35} /></mesh>)}
+    </group>
+  );
+}
+
+function DetailedDuffle() {
+  const { scene } = useGLTF("/models/duffel-bag.glb");
+  const model = useMemo(() => {
+    const copy = scene.clone(true);
+    const leather = new THREE.MeshStandardMaterial({ color: "#626663", roughness: 0.42, metalness: 0.12 });
+    const trim = new THREE.MeshStandardMaterial({ color: "#161817", roughness: 0.32, metalness: 0.24 });
+    const hardware = new THREE.MeshStandardMaterial({ color: "#8c918e", roughness: 0.18, metalness: 0.86 });
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const source = Array.isArray(object.material) ? object.material[0] : object.material;
+      const name = `${object.name} ${source?.name ?? ""}`.toLowerCase();
+      object.material = name.includes("gold") || name.includes("zip") ? hardware : name.includes("black") || name.includes("strap") || name.includes("handle") ? trim : leather;
+      object.castShadow = true;
+      object.receiveShadow = true;
+    });
+    return copy;
+  }, [scene]);
+  return <primitive object={model} />;
+}
+
+function DuffleDisplay({ product, position, onSelect }: { product: Product; position: [number, number, number]; onSelect: (product: Product) => void }) {
+  const model = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  useFrame((_, delta) => {
+    if (!model.current) return;
+    model.current.rotation.y = THREE.MathUtils.damp(model.current.rotation.y, hovered ? -0.22 : 0, 7, delta);
+    model.current.position.y = THREE.MathUtils.damp(model.current.position.y, hovered ? 0.12 : 0, 7, delta);
+  });
+  return (
+    <group position={position} rotation={[0, -Math.PI / 2, 0]} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+      <RoundedBox args={[1.65, 0.11, 0.9]} radius={0.035} smoothness={3} position={[0, -0.5, 0]} castShadow><meshStandardMaterial color="#1d1f1d" metalness={0.6} roughness={0.3} /></RoundedBox>
+      <mesh position={[0, -0.58, 0]}><boxGeometry args={[1.82, 0.035, 1.02]} /><meshStandardMaterial color="#d7ff3f" emissive="#afdb33" emissiveIntensity={0.36} /></mesh>
+      <group ref={model}>
+        <ModelBoundary fallback={<DuffleFallback />}>
+          <Suspense fallback={<DuffleFallback />}>
+            <group scale={0.25}><Center><DetailedDuffle /></Center></group>
+          </Suspense>
+        </ModelBoundary>
+      </group>
+      <Html position={[0, -0.88, 0]} center distanceFactor={6.2} style={{ pointerEvents: "none" }}><div className={`hero-tag dark ${hovered ? "active" : ""}`}><span>SCULPTED DISPLAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+    </group>
+  );
+}
+
+function BatteryLab({ product, onSelect }: { product: Product; onSelect: (product: Product) => void }) {
+  const device = useRef<THREE.Group>(null);
+  const [hovered, setHovered] = useState(false);
+  useCursor(hovered);
+  useFrame((state, delta) => {
+    if (!device.current) return;
+    device.current.rotation.y += delta * (hovered ? 0.65 : 0.15);
+    device.current.position.y = 1.62 + Math.sin(state.clock.elapsedTime) * 0.035;
+  });
+  return (
+    <group position={[4.72, 0, -6.5]} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+      <RoundedBox args={[2.7, 1.15, 1.65]} radius={0.08} smoothness={4} position={[0, 0.58, 0]} castShadow><meshPhysicalMaterial color="#c7c2b9" roughness={0.3} metalness={0.12} /></RoundedBox>
+      <RoundedBox args={[2.45, 0.82, 1.38]} radius={0.06} smoothness={4} position={[0, 1.28, 0]}><meshPhysicalMaterial color="#c9d6d2" transparent opacity={0.25} roughness={0.08} transmission={0.65} /></RoundedBox>
+      <group ref={device} position={[0, 1.62, 0]}>
+        <RoundedBox args={[0.42, 1.18, 0.25]} radius={0.14} smoothness={5}><meshStandardMaterial color="#111" roughness={0.22} metalness={0.48} /></RoundedBox>
+        <mesh position={[0, 0.06, 0.135]}><circleGeometry args={[0.07, 24]} /><meshStandardMaterial color={hovered ? "#d7ff3f" : "#f5f0e8"} emissive={hovered ? "#d7ff3f" : "#000"} emissiveIntensity={2} /></mesh>
+        <mesh position={[0, 0.67, 0]}><cylinderGeometry args={[0.085, 0.1, 0.18, 24]} /><meshStandardMaterial color="#9d9d9b" metalness={0.9} /></mesh>
+      </group>
+      <Html position={[0, 2.3, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag dark"><span>BATTERY LAB</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>
+    </group>
+  );
+}
+
+function SkateboardFallback({ color }: { color: string }) {
+  return <RoundedBox args={[0.28, 0.1, 0.7]} radius={0.12} smoothness={4} castShadow><meshStandardMaterial color={color} roughness={0.46} /></RoundedBox>;
+}
+
+function DetailedSkateboard({ color }: { color: string }) {
+  const { scene } = useGLTF("/models/skateboard.glb");
+  const model = useMemo(() => {
+    const copy = scene.clone(true);
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const source = Array.isArray(object.material) ? object.material[0] : object.material;
+      if (source instanceof THREE.MeshStandardMaterial) {
+        const material = source.clone();
+        material.color.lerp(new THREE.Color(color), 0.62);
+        material.roughness = 0.48;
+        object.material = material;
+      }
+      object.castShadow = true;
+      object.receiveShadow = true;
+    });
+    return copy;
+  }, [color, scene]);
+  return <primitive object={model} />;
+}
+
+function ArtDeckWall() {
+  const colors = ["#ce5049", "#f1d459", "#63a98f", "#d6e0dc", "#d8699c", "#546a9d", "#d68b48", "#272a29"];
+  return (
+    <group position={[-6.25, 3.75, -6.55]} rotation={[0, Math.PI / 2, 0]}>
+      {colors.map((color, index) => <group key={color} position={[(index % 4 - 1.5) * 0.66, index < 4 ? 0.62 : -1.1, 0]}>
+        <group rotation={[Math.PI / 2, 0, index % 2 ? Math.PI : 0]} scale={1.92}>
+          <ModelBoundary fallback={<SkateboardFallback color={color} />}>
+            <Suspense fallback={<SkateboardFallback color={color} />}><Center><DetailedSkateboard color={color} /></Center></Suspense>
+          </ModelBoundary>
+        </group>
+        <mesh position={[0, 0, -0.08]}><boxGeometry args={[0.52, 1.47, 0.035]} /><meshStandardMaterial color="#161714" roughness={0.72} /></mesh>
+      </group>)}
+    </group>
+  );
+}
+
+function WoodWallDetails() {
+  const grain = useMemo(() => Array.from({ length: 36 }, (_, index) => ({
+    x: -6.16 + index * 0.352,
+    y: 3.45 + Math.sin(index * 2.17) * 0.18,
+    height: 5.7 + (index % 4) * 0.24,
+    tone: index % 3 === 0 ? "#2d1712" : index % 2 ? "#68402d" : "#3d2119",
+    opacity: 0.22 + (index % 5) * 0.035,
+  })), []);
+  return (
+    <group>
+      {grain.map((line, index) => <mesh key={index} position={[line.x, line.y, -8.295]} rotation={[0, 0, Math.sin(index) * 0.012]}>
+        <boxGeometry args={[index % 6 === 0 ? 0.018 : 0.009, line.height, 0.018]} /><meshBasicMaterial color={line.tone} transparent opacity={line.opacity} />
+      </mesh>)}
+      {[1.38, 3.5, 5.58].map((y) => <mesh key={y} position={[0, y, -8.285]}><boxGeometry args={[12.65, 0.022, 0.025]} /><meshBasicMaterial color="#2b1712" transparent opacity={0.52} /></mesh>)}
+      <mesh position={[0, 6.18, -8.18]}><boxGeometry args={[11.8, 0.055, 0.08]} /><meshStandardMaterial color="#fff1cf" emissive="#ffcc77" emissiveIntensity={3.2} /></mesh>
+      <pointLight position={[0, 5.92, -7.72]} color="#ffd69a" intensity={2.2} distance={6.2} />
+    </group>
+  );
+}
+
+function BrandSign() {
+  return (
+    <group position={[0, 5.25, -8.12]}>
+      <RoundedBox args={[3.6, 0.92, 0.12]} radius={0.06} smoothness={4} castShadow><meshPhysicalMaterial color="#141412" metalness={0.32} roughness={0.28} clearcoat={0.65} /></RoundedBox>
+      <mesh position={[0, 0, 0.074]}><boxGeometry args={[3.28, 0.64, 0.018]} /><meshStandardMaterial color="#232420" emissive="#b9d848" emissiveIntensity={0.22} /></mesh>
+      <Html center transform distanceFactor={4.25} position={[0, 0.02, 0.105]} style={{ pointerEvents: "none" }}>
+        <div className="wall-wordmark"><b>DIME.</b><span>MONTRÉAL · HIGHER SIDE</span></div>
+      </Html>
+      <mesh position={[0, -0.55, 0.05]}><boxGeometry args={[3.95, 0.035, 0.035]} /><meshStandardMaterial color="#d7ff3f" emissive="#d7ff3f" emissiveIntensity={3.6} /></mesh>
+    </group>
+  );
+}
+
+const FOLDED_STACKS = [
+  { x: -0.75, z: -0.52, colors: ["#d8c4a6", "#272725", "#f1eee7"] },
+  { x: 0.72, z: 0.15, colors: ["#9cc2af", "#e45b63", "#292a28"] },
+  { x: -0.18, z: 0.88, colors: ["#758aa1", "#eee9de", "#b88a98"] },
+] as const;
+
+function FoldedShirtsFallback({ colors }: { colors: readonly string[] }) {
+  return (
+    <group>
+      {colors.map((color, index) => <RoundedBox key={color} args={[0.5 - index * 0.025, 0.065, 0.36]} radius={0.026} smoothness={3} position={[0, (index - 1) * 0.07, 0]} castShadow><meshStandardMaterial color={color} roughness={0.82} /></RoundedBox>)}
+    </group>
+  );
+}
+
+function DetailedFoldedShirts({ colors }: { colors: readonly string[] }) {
+  const { scene } = useGLTF("/models/folded-tshirts.glb");
+  const model = useMemo(() => {
+    const copy = scene.clone(true);
+    const materials = colors.map((color) => new THREE.MeshStandardMaterial({ color, roughness: 0.82, metalness: 0.01 }));
+    let meshIndex = 0;
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.material = materials[meshIndex % materials.length];
+      object.castShadow = meshIndex % 2 === 0;
+      object.receiveShadow = true;
+      meshIndex += 1;
+    });
+    return copy;
+  }, [colors, scene]);
+  return <primitive object={model} />;
+}
+
+function FoldedStack({ colors, rotation }: { colors: readonly string[]; rotation: number }) {
+  return (
+    <group rotation={[0, rotation, 0]}>
+      <ModelBoundary fallback={<FoldedShirtsFallback colors={colors} />}>
+        <Suspense fallback={<FoldedShirtsFallback colors={colors} />}>
+          <group rotation={[0, Math.PI / 2, 0]} scale={0.58}><Center><DetailedFoldedShirts colors={colors} /></Center></group>
+        </Suspense>
+      </ModelBoundary>
+      <mesh position={[0.06, 0.155, 0.02]} rotation={[0, -0.08, 0]}><boxGeometry args={[0.18, 0.012, 0.1]} /><meshStandardMaterial color="#d7ff3f" roughness={0.56} /></mesh>
+    </group>
+  );
+}
+
+function MerchTable() {
+  return (
+    <group position={[0, 0, -4.25]}>
+      <RoundedBox args={[2.9, 0.15, 5.25]} radius={0.045} smoothness={3} position={[0, 1.1, 0]} castShadow><meshPhysicalMaterial color="#20211f" roughness={0.36} metalness={0.18} clearcoat={0.35} /></RoundedBox>
+      <mesh position={[0, 0.55, 0]}><boxGeometry args={[0.13, 1.1, 4.8]} /><meshStandardMaterial color="#262725" metalness={0.65} /></mesh>
+      <mesh position={[0, 1.195, 0]}><boxGeometry args={[2.66, 0.025, 4.95]} /><meshStandardMaterial color="#373933" emissive="#9cab55" emissiveIntensity={0.1} /></mesh>
+      {FOLDED_STACKS.map((stack, stackIndex) => <group key={stackIndex} position={[stack.x, 1.37, stack.z]}><FoldedStack colors={stack.colors} rotation={(stackIndex - 1) * 0.11} /></group>)}
+      <group position={[0.84, 1.46, -1.52]} rotation={[0, -0.16, 0]}>
+        <mesh><boxGeometry args={[0.72, 0.48, 0.035]} /><meshStandardMaterial color="#ece8de" /></mesh>
+        <Html center transform distanceFactor={7} position={[0, 0, 0.025]} style={{ pointerEvents: "none" }}><div className="table-card">NEW DROP<br /><b>002</b></div></Html>
+      </group>
+    </group>
+  );
+}
+
+function FloorTiles({ onTravel }: { onTravel: (point: THREE.Vector3) => void }) {
+  const marker = useRef<THREE.Mesh>(null);
+  const [destination, setDestination] = useState(new THREE.Vector3(0, 0.035, 1.8));
+  useFrame((state) => {
+    if (!marker.current) return;
+    const pulse = 1 + Math.sin(state.clock.elapsedTime * 4.5) * 0.12;
+    marker.current.scale.setScalar(pulse);
+  });
+  const handleClick = (event: ThreeEvent<MouseEvent>) => {
+    if (event.delta >= 5) return;
+    if (event.intersections[0]?.object !== event.object) return;
+    const next = new THREE.Vector3(
+      clamp(event.point.x, STORE_MOVEMENT_BOUNDS.min.x, STORE_MOVEMENT_BOUNDS.max.x),
+      0.035,
+      clamp(event.point.z, STORE_MOVEMENT_BOUNDS.min.z, STORE_MOVEMENT_BOUNDS.max.z),
+    );
+    setDestination(next);
+    onTravel(next);
+  };
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={handleClick}>
+        <planeGeometry args={[13, 26]} /><meshStandardMaterial color="#dedbd4" roughness={0.94} />
+      </mesh>
+      {Array.from({ length: 14 }, (_, index) => -6.5 + index).map((x) => <mesh key={`x-${x}`} position={[x, 0.012, -1.5]}><boxGeometry args={[0.012, 0.012, 14]} /><meshBasicMaterial color="#c6c2ba" transparent opacity={0.5} /></mesh>)}
+      {Array.from({ length: 15 }, (_, index) => -8.5 + index).map((z) => <mesh key={`z-${z}`} position={[0, 0.012, z]}><boxGeometry args={[13, 0.012, 0.012]} /><meshBasicMaterial color="#c6c2ba" transparent opacity={0.5} /></mesh>)}
+      <mesh ref={marker} position={destination} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.18, 0.25, 36]} /><meshBasicMaterial color="#d7ff3f" transparent opacity={0.9} depthWrite={false} /></mesh>
+    </group>
+  );
+}
+
+function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }: {
+  view: ViewName;
+  navRequest: number;
+  controlsRef: React.RefObject<CameraControlsImpl | null>;
+  onSelect: (product: Product) => void;
+  onTravel: () => void;
+  onInteract: () => void;
+}) {
+  const ruby = PRODUCTS.find((product) => product.id === "glasses")!;
+  const aqua = PRODUCTS.find((product) => product.id === "aquamarine")!;
+  const aviator = PRODUCTS.find((product) => product.id === "blue-light-aviator")!;
+  const hat = PRODUCTS.find((product) => product.id === "hat")!;
+  const bag = PRODUCTS.find((product) => product.id === "bag")!;
+  const battery = PRODUCTS.find((product) => product.id === "battery")!;
+  const featured = PRODUCTS.filter((product) => product.featured);
+  const lookAnchor = useRef<{ position: THREE.Vector3; distance: number; fallbackDirection: THREE.Vector3 } | null>(null);
+  const activeControlAction = useRef<number>(CameraControlsImpl.ACTION.NONE);
+
+  useEffect(() => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const destination = VIEWS[view];
+    controls.setLookAt(...destination.position, ...destination.target, true);
+  }, [view, navRequest, controlsRef]);
+
+  useEffect(() => {
+    controlsRef.current?.setBoundary(STORE_TARGET_BOUNDS);
+  }, [controlsRef]);
+
+  const travelTo = (point: THREE.Vector3) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const currentPosition = controls.getPosition(new THREE.Vector3(), false);
+    const currentTarget = controls.getTarget(new THREE.Vector3(), false);
+    const viewDirection = currentTarget.sub(currentPosition);
+    if (viewDirection.lengthSq() < 0.0001) viewDirection.set(0, 0, -1);
+    const lookDistance = clamp(viewDirection.length(), 2.6, FIRST_PERSON_LOOK_DISTANCE);
+    viewDirection.normalize();
+    const nextPosition = new THREE.Vector3(
+      point.x,
+      clamp(currentPosition.y, FLOOR_TRAVEL_MIN_EYE_HEIGHT, STORE_MOVEMENT_BOUNDS.max.y),
+      point.z,
+    );
+    STORE_MOVEMENT_BOUNDS.clampPoint(nextPosition, nextPosition);
+    const nextTarget = nextPosition.clone().addScaledVector(viewDirection, lookDistance);
+    controls.setLookAt(nextPosition.x, nextPosition.y, nextPosition.z, nextTarget.x, nextTarget.y, nextTarget.z, true);
+    onTravel();
+  };
+
+  const captureFirstPersonLookAnchor = (controls: CameraControlsImpl) => {
+    const position = controls.getPosition(new THREE.Vector3(), false);
+    const target = controls.getTarget(new THREE.Vector3(), false);
+    const fallbackDirection = target.sub(position);
+    if (fallbackDirection.lengthSq() < 0.0001) fallbackDirection.set(0, 0, -1);
+    fallbackDirection.normalize();
+    return { position: position.clone(), distance: FIRST_PERSON_LOOK_DISTANCE, fallbackDirection };
+  };
+
+  const reanchorFirstPersonLook = (controls: CameraControlsImpl) => {
+    const anchor = lookAnchor.current;
+    if (!anchor) return;
+    const intendedPosition = controls.getPosition(new THREE.Vector3(), true);
+    const intendedTarget = controls.getTarget(new THREE.Vector3(), true);
+    const viewDirection = intendedTarget.sub(intendedPosition);
+    if (viewDirection.lengthSq() < 0.0001) viewDirection.copy(anchor.fallbackDirection);
+    viewDirection.normalize();
+    const target = anchor.position.clone().addScaledVector(viewDirection, anchor.distance);
+    controls.setLookAt(anchor.position.x, anchor.position.y, anchor.position.z, target.x, target.y, target.z, false);
+  };
+
+  const clampControlledCamera = (controls: CameraControlsImpl) => {
+    const intendedPosition = controls.getPosition(new THREE.Vector3(), true);
+    const boundedPosition = STORE_MOVEMENT_BOUNDS.clampPoint(intendedPosition, new THREE.Vector3());
+    if (boundedPosition.distanceToSquared(intendedPosition) < 0.000001) return;
+    const intendedTarget = controls.getTarget(new THREE.Vector3(), true);
+    const viewDirection = intendedTarget.sub(intendedPosition);
+    const lookDistance = Math.max(0.01, viewDirection.length());
+    if (viewDirection.lengthSq() < 0.0001) viewDirection.set(0, 0, -1);
+    viewDirection.normalize();
+    const boundedTarget = boundedPosition.clone().addScaledVector(viewDirection, lookDistance);
+    controls.setLookAt(boundedPosition.x, boundedPosition.y, boundedPosition.z, boundedTarget.x, boundedTarget.y, boundedTarget.z, false);
+  };
+
+  const handleControlStart = () => {
+    onInteract();
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const action = controls.currentAction;
+    activeControlAction.current = action;
+    if (!isFirstPersonLookAction(action)) {
+      lookAnchor.current = null;
+      return;
+    }
+    const anchor = captureFirstPersonLookAnchor(controls);
+    lookAnchor.current = anchor;
+    const anchoredTarget = anchor.position.clone().addScaledVector(anchor.fallbackDirection, anchor.distance);
+    controls.setLookAt(anchor.position.x, anchor.position.y, anchor.position.z, anchoredTarget.x, anchoredTarget.y, anchoredTarget.z, false);
+  };
+
+  const handleControl = () => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const action = controls.currentAction;
+    if (action !== CameraControlsImpl.ACTION.NONE) activeControlAction.current = action;
+    if (isFirstPersonLookAction(action)) {
+      if (!lookAnchor.current) lookAnchor.current = captureFirstPersonLookAnchor(controls);
+      reanchorFirstPersonLook(controls);
+    } else {
+      clampControlledCamera(controls);
+    }
+  };
+
+  const handleControlEnd = () => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    if (isFirstPersonLookAction(activeControlAction.current)) reanchorFirstPersonLook(controls);
+    else clampControlledCamera(controls);
+    lookAnchor.current = null;
+    activeControlAction.current = CameraControlsImpl.ACTION.NONE;
+  };
+
+  return (
+    <>
+      <color attach="background" args={["#d9d6ce"]} /><fog attach="fog" args={["#d9d6ce", 17, 32]} />
+      <ambientLight intensity={0.82} /><hemisphereLight args={["#eef5ff", "#71503d", 0.72]} /><directionalLight position={[5, 11, 7]} intensity={2.15} castShadow shadow-mapSize={[1024, 1024]} />
+      <FloorTiles onTravel={travelTo} />
+      <mesh position={[0, 3.5, -8.5]} receiveShadow><boxGeometry args={[13, 7, 0.3]} /><meshStandardMaterial color="#4c2c20" roughness={0.67} /></mesh>
+      {[-4.35, -2.17, 0, 2.17, 4.35].map((x, index) => <mesh key={x} position={[x, 3.5, -8.31]}><boxGeometry args={[0.045, 7, 0.05]} /><meshStandardMaterial color={index % 2 ? "#341d16" : "#5a3425"} /></mesh>)}
+      <WoodWallDetails /><BrandSign />
+      <mesh position={[-6.5, 3.5, -1.5]}><boxGeometry args={[0.28, 7, 14]} /><meshStandardMaterial color="#77756f" roughness={0.92} /></mesh>
+      <mesh position={[6.5, 3.5, -1.5]}><boxGeometry args={[0.2, 7, 14]} /><meshPhysicalMaterial color="#b8c1bd" transparent opacity={0.22} roughness={0.08} transmission={0.58} /></mesh>
+      {[-6, -3, 0, 3].map((z) => <mesh key={z} position={[6.35, 3.5, z]}><boxGeometry args={[0.17, 7, 0.07]} /><meshStandardMaterial color="#333a38" metalness={0.72} /></mesh>)}
+      {[[-2.5, "#b5b7b3"], [0.8, "#8d918f"], [3.7, "#b2aea7"]].map(([z, color], index) => <group key={index} position={[6.85, 0, z as number]}><mesh position={[0, 1.8, 0]}><boxGeometry args={[0.5, 3.6, 1.4]} /><meshStandardMaterial color={color as string} /></mesh></group>)}
+      <mesh position={[0, 7, -1.5]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[13, 14]} /><meshStandardMaterial color="#242627" roughness={0.88} /></mesh>
+      {[-4.2, -1.4, 1.4, 4.2].map((x) => <mesh key={x} position={[x, 6.65, -2]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.12, 0.12, 12, 20]} /><meshStandardMaterial color="#747775" metalness={0.82} roughness={0.28} /></mesh>)}
+      {[-5.9, -2.1, 1.7].map((z, index) => <CeilingFan key={z} position={[index % 2 ? 2 : -1.5, 6.45, z]} speed={0.75 + index * 0.15} />)}
+      {[-4.2, -1.4, 1.4, 4.2].map((x) => <group key={x} position={[x, 6.42, -2]}>{[-5.5, -1.8, 1.8].map((z) => <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.12, 0.15, 0.22, 18]} /><meshStandardMaterial color="#171817" emissive="#fff1c6" emissiveIntensity={1.6} /></mesh>)}</group>)}
+      <spotLight position={[-4.8, 6.2, -1.5]} target-position={[-5.3, 1.7, -4]} intensity={2.2} angle={0.48} penumbra={0.75} color="#fff0d0" distance={10} />
+      <spotLight position={[4.8, 6.1, -2.5]} target-position={[4.4, 1.2, -4.5]} intensity={2.4} angle={0.5} penumbra={0.78} color="#e5f5ff" distance={10} />
+      <group position={[0, 2.55, -8.1]}>{featured.map((product, index) => <ProductFrame key={product.id} product={product} position={[(index - 1.5) * 2.45, 0, 0]} onSelect={onSelect} />)}</group>
+      <ConcreteCounter /><ApparelRack z={-2.8} products={featured} colors={["#ebe7dc", "#d26049", "#161716", "#9cc2af"]} onSelect={onSelect} /><ApparelRack z={-6.35} products={featured} colors={["#c0ab83", "#6f89a0", "#e8e5df", "#9a5968"]} onSelect={onSelect} />
+      <SunglassesDisplay product={ruby} position={[3.15, 0, -2.35]} lensColor="#e24553" onSelect={onSelect} />
+      <SunglassesDisplay product={aqua} position={[4.95, 0, -2.9]} lensColor="#42c6de" onSelect={onSelect} />
+      <AviatorDisplay product={aviator} position={[3.75, 0, -4.7]} onSelect={onSelect} />
+      <BatteryLab product={battery} onSelect={onSelect} />
+      <SnapbackDisplay product={hat} position={[6.04, 1.84, -4.15]} onSelect={onSelect} />
+      <DuffleDisplay product={bag} position={[6.02, 3.75, -5.85]} onSelect={onSelect} />
+      <ArtDeckWall />
+      <MerchTable />
+      {[[-0.78, -2.4], [0.78, -3.8], [-0.78, -5.2]].map(([x, z], index) => <group key={index} position={[x, 0, z]}><mesh position={[0, 0.42, 0]}><cylinderGeometry args={[0.24, 0.28, 0.84, 20]} /><meshStandardMaterial color="#31322f" metalness={0.55} /></mesh><mesh position={[0, 0.87, 0]}><cylinderGeometry args={[0.43, 0.43, 0.08, 24]} /><meshStandardMaterial color="#5c4939" /></mesh></group>)}
+      <Sparkles count={36} scale={[12, 6, 13]} position={[0, 3.3, -1.5]} size={1.2} speed={0.16} opacity={0.16} color="#fff8de" />
+      <ContactShadows frames={1} position={[0, 0.02, -2]} opacity={0.46} scale={18} blur={2.6} far={9} /><Environment files="/environment/empty-warehouse-1k.hdr" />
+      <CameraControls
+        ref={controlsRef}
+        makeDefault
+        minDistance={2.2}
+        maxDistance={13}
+        minZoom={0.75}
+        maxZoom={1.5}
+        minPolarAngle={0.32}
+        maxPolarAngle={2.18}
+        smoothTime={0.46}
+        draggingSmoothTime={0.1}
+        dollyToCursor={false}
+        truckSpeed={1.25}
+        dollySpeed={0.9}
+        boundaryFriction={0.18}
+        mouseButtons={{ left: CameraControlsImpl.ACTION.ROTATE, middle: CameraControlsImpl.ACTION.ZOOM, right: CameraControlsImpl.ACTION.TRUCK, wheel: CameraControlsImpl.ACTION.ZOOM }}
+        touches={{ one: CameraControlsImpl.ACTION.TOUCH_ROTATE, two: CameraControlsImpl.ACTION.TOUCH_ZOOM_TRUCK, three: CameraControlsImpl.ACTION.TOUCH_TRUCK }}
+        onControlStart={handleControlStart}
+        onControl={handleControl}
+        onControlEnd={handleControlEnd}
+      />
+    </>
+  );
+}
+
+function ProductPanel({ product, onClose, onAdd, onNext, onPrevious }: { product: Product; onClose: () => void; onAdd: (product: Product, quantity: number) => void; onNext: () => void; onPrevious: () => void }) {
+  const [quantity, setQuantity] = useState(1);
+  const [size, setSize] = useState("M");
+  useEffect(() => { setQuantity(1); setSize("M"); }, [product]);
+  return (
+    <aside className="product-panel" aria-live="polite">
+      <button className="panel-close" onClick={onClose} aria-label="Close product details"><X size={18} /></button>
+      <div className="panel-arrows"><button onClick={onPrevious} aria-label="Previous product"><ArrowLeft size={16} /></button><button onClick={onNext} aria-label="Next product"><ArrowRight size={16} /></button></div>
+      <div className="product-image"><img src={product.image} alt={product.name} /></div>
+      <div className="product-copy">
+        <p className="product-kicker">{product.category}</p><h2>{product.name}</h2><p className="price">${product.price.toFixed(2)}</p><p className="description">{product.description}</p>
+        <div className="option-row"><span>COLOR</span><button className="swatch" style={{ background: product.color }} aria-label="Selected color" /></div>
+        {(product.department === "apparel" || product.id === "resin") && <div className="size-row"><span>SIZE</span>{["S", "M", "L", "XL"].map((option) => <button key={option} onClick={() => setSize(option)} className={size === option ? "active" : ""}>{option}</button>)}</div>}
+        <div className="buy-row"><div className="quantity"><button onClick={() => setQuantity(Math.max(1, quantity - 1))} aria-label="Decrease quantity"><Minus size={13} /></button><span>{quantity}</span><button onClick={() => setQuantity(quantity + 1)} aria-label="Increase quantity"><Plus size={13} /></button></div><button className="add-button" onClick={() => onAdd(product, quantity)}>ADD TO BAG <ArrowRight size={16} /></button></div>
+      </div>
+    </aside>
+  );
+}
+
+function MovementControls({ onMove, onTurn }: {
+  onMove: (direction: CameraMoveDirection) => void;
+  onTurn: (amount: number) => void;
+}) {
+  const holdDelay = useRef<number | null>(null);
+  const holdRepeat = useRef<number | null>(null);
+  const pointerTriggered = useRef(false);
+
+  const clearTimers = useCallback(() => {
+    if (holdDelay.current !== null) window.clearTimeout(holdDelay.current);
+    if (holdRepeat.current !== null) window.clearInterval(holdRepeat.current);
+    holdDelay.current = null;
+    holdRepeat.current = null;
+  }, []);
+
+  const stopHold = useCallback(() => {
+    clearTimers();
+    window.setTimeout(() => { pointerTriggered.current = false; }, 0);
+  }, [clearTimers]);
+
+  useEffect(() => {
+    window.addEventListener("pointerup", stopHold);
+    window.addEventListener("blur", stopHold);
+    return () => {
+      window.removeEventListener("pointerup", stopHold);
+      window.removeEventListener("blur", stopHold);
+      clearTimers();
+    };
+  }, [clearTimers, stopHold]);
+
+  const startHold = (event: ReactPointerEvent<HTMLButtonElement>, direction: CameraMoveDirection) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    clearTimers();
+    pointerTriggered.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    onMove(direction);
+    holdDelay.current = window.setTimeout(() => {
+      holdRepeat.current = window.setInterval(() => onMove(direction), 105);
+    }, 310);
+  };
+
+  const keyboardClick = (direction: CameraMoveDirection) => {
+    if (pointerTriggered.current) return;
+    onMove(direction);
+  };
+
+  const moveButton = (direction: CameraMoveDirection, label: string, shortcut: string, icon: ReactNode, className: string) => (
+    <button
+      className={className}
+      aria-label={label}
+      aria-keyshortcuts={shortcut}
+      onPointerDown={(event) => startHold(event, direction)}
+      onPointerCancel={stopHold}
+      onClick={() => keyboardClick(direction)}
+    >
+      {icon}<kbd>{shortcut}</kbd>
+    </button>
+  );
+
+  return (
+    <div className="look-pad" aria-label="Move and look around controls">
+      <div className="control-cluster move-cluster">
+        <span className="control-label">MOVE <small>X / Z</small></span>
+        <div className="move-grid">
+          {moveButton("forward", "Move forward", "W", <ArrowUp size={14} />, "move-forward")}
+          {moveButton("left", "Move left", "A", <ArrowLeft size={14} />, "move-left")}
+          <span className="move-origin" aria-hidden="true"><Move3D size={13} /></span>
+          {moveButton("right", "Move right", "D", <ArrowRight size={14} />, "move-right")}
+          {moveButton("back", "Move backward", "S", <ArrowDown size={14} />, "move-back")}
+        </div>
+      </div>
+      <div className="control-cluster height-cluster">
+        <span className="control-label">HEIGHT <small>Y</small></span>
+        {moveButton("up", "Elevate camera", "E", <ArrowUp size={15} />, "height-up")}
+        {moveButton("down", "Lower camera", "Q", <ArrowDown size={15} />, "height-down")}
+      </div>
+      <div className="control-cluster look-cluster">
+        <span className="control-label">TURN <small>ARROWS</small></span>
+        <div className="turn-buttons">
+          <button onClick={() => onTurn(Math.PI / 4)} aria-label="Turn left" aria-keyshortcuts="ArrowLeft"><ArrowLeft size={17} /></button>
+          <button onClick={() => onTurn(-Math.PI / 4)} aria-label="Turn right" aria-keyshortcuts="ArrowRight"><ArrowRight size={17} /></button>
+        </div>
+        <small className="drag-copy">DRAG TO LOOK</small>
+      </div>
+    </div>
+  );
+}
+
+function StoreMap({ view, navigate }: { view: ViewName; navigate: (view: ViewName) => void }) {
+  return (
+    <aside className="mini-map" aria-label="Dime store map">
+      <div className="map-title"><span>STORE MAP</span><Compass size={13} /></div>
+      <div className="map-floor">
+        <button className={`map-zone map-new ${view === "new" ? "active" : ""}`} onClick={() => navigate("new")}><i />NEW</button>
+        <button className={`map-zone map-apparel ${view === "apparel" ? "active" : ""}`} onClick={() => navigate("apparel")}><i />APPAREL</button>
+        <button className={`map-zone map-accessories ${view === "accessories" ? "active" : ""}`} onClick={() => navigate("accessories")}><i />EYEWEAR</button>
+        <button className={`map-zone map-battery ${view === "batteries" ? "active" : ""}`} onClick={() => navigate("batteries")}><i />BATTERY</button>
+        <span className="map-aisle" /><span className="you-are-here">YOU</span>
+      </div>
+      <button className="map-reset" onClick={() => navigate("overview")}><LocateFixed size={12} /> RESET VIEW</button>
+    </aside>
+  );
+}
+
+export default function Home() {
+  const controlsRef = useRef<CameraControlsImpl>(null);
+  const [started, setStarted] = useState(false);
+  const [view, setView] = useState<ViewName>("overview");
+  const [navRequest, setNavRequest] = useState(0);
+  const [selected, setSelected] = useState<Product | null>(null);
+  const [bagCount, setBagCount] = useState(0);
+  const [added, setAdded] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(true);
+  const [locationLabel, setLocationLabel] = useState(VIEWS.overview.label);
+
+  const navigate = (next: ViewName) => {
+    setStarted(true); setSelected(null); setView(next); setNavRequest((request) => request + 1); setMenuOpen(false); setLocationLabel(VIEWS[next].label);
+  };
+  const addToBag = (_product: Product, quantity: number) => {
+    setBagCount((count) => count + quantity); setAdded(true); window.setTimeout(() => setAdded(false), 1800);
+  };
+  const cycleProduct = (direction: number) => {
+    if (!selected) return;
+    const index = PRODUCTS.findIndex((product) => product.id === selected.id);
+    setSelected(PRODUCTS[(index + direction + PRODUCTS.length) % PRODUCTS.length]);
+  };
+  const zoom = (amount: number) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    controls.zoomTo(clamp(controls.camera.zoom + amount, 0.75, 1.5), true);
+  };
+  const turn = useCallback((amount: number) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+    const position = controls.getPosition(new THREE.Vector3(), false);
+    const target = controls.getTarget(new THREE.Vector3(), false);
+    const viewDirection = target.sub(position);
+    if (viewDirection.lengthSq() < 0.0001) viewDirection.set(0, 0, -1);
+    viewDirection.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), amount);
+    const nextTarget = position.clone().addScaledVector(viewDirection, FIRST_PERSON_LOOK_DISTANCE);
+    controls.setLookAt(position.x, position.y, position.z, nextTarget.x, nextTarget.y, nextTarget.z, false);
+    setLocationLabel("FREE EXPLORE");
+  }, []);
+  const moveCamera = useCallback((direction: CameraMoveDirection) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    const position = controls.getPosition(new THREE.Vector3(), true);
+    const target = controls.getTarget(new THREE.Vector3(), true);
+    const viewDirection = target.clone().sub(position);
+    if (viewDirection.lengthSq() < 0.0001) viewDirection.set(0, 0, -1);
+    const lookDistance = clamp(viewDirection.length(), 2.6, 4.2);
+    viewDirection.normalize();
+    const forward = viewDirection.clone().setY(0);
+    if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
+    forward.normalize();
+    const right = forward.clone().cross(new THREE.Vector3(0, 1, 0)).normalize();
+    const delta = new THREE.Vector3();
+    const travelStep = 0.42;
+    const heightStep = 0.34;
+
+    if (direction === "forward") delta.copy(forward).multiplyScalar(travelStep);
+    if (direction === "back") delta.copy(forward).multiplyScalar(-travelStep);
+    if (direction === "left") delta.copy(right).multiplyScalar(-travelStep);
+    if (direction === "right") delta.copy(right).multiplyScalar(travelStep);
+    if (direction === "up") delta.set(0, heightStep, 0);
+    if (direction === "down") delta.set(0, -heightStep, 0);
+
+    const safeDelta = clampCameraTranslation(delta, position);
+    if (safeDelta.lengthSq() < 0.000001) return;
+    const nextPosition = position.clone().add(safeDelta);
+    const nextTarget = nextPosition.clone().addScaledVector(viewDirection, lookDistance);
+    controls.setLookAt(nextPosition.x, nextPosition.y, nextPosition.z, nextTarget.x, nextTarget.y, nextTarget.z, true);
+    setLocationLabel("FREE EXPLORE");
+  }, []);
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!started || selected || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (isEditableKeyboardTarget(event.target)) return;
+      if (event.key === "ArrowLeft") { event.preventDefault(); turn(Math.PI / 7); return; }
+      if (event.key === "ArrowRight") { event.preventDefault(); turn(-Math.PI / 7); return; }
+      const key = event.key.toLowerCase();
+      const movement: Partial<Record<string, CameraMoveDirection>> = {
+        w: "forward",
+        s: "back",
+        a: "left",
+        d: "right",
+        q: "down",
+        e: "up",
+      };
+      const direction = movement[key];
+      if (direction) { event.preventDefault(); moveCamera(direction); }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [moveCamera, selected, started, turn]);
+  const railProducts = useMemo(() => view === "overview" || view === "new" ? PRODUCTS : PRODUCTS.filter((product) => product.department === view), [view]);
+
+  return (
+    <main className="experience-shell">
+      <header className="topbar">
+        <button className="menu-button" onClick={() => setMenuOpen(!menuOpen)} aria-label="Open store navigation"><Menu size={19} /></button>
+        <a className="wordmark" href="#" onClick={(event) => { event.preventDefault(); setStarted(false); navigate("overview"); }}>DIME.</a>
+        <span className="edition">VIRTUAL FLAGSHIP / 002</span>
+        <button className="bag" aria-label={`${bagCount} items in shopping bag`}><ShoppingBag size={18} /><span>{bagCount}</span></button>
+      </header>
+
+      <nav className={`store-nav ${menuOpen ? "open" : ""}`} aria-label="Store departments">
+        <button onClick={() => navigate("new")} className={view === "new" ? "active" : ""}>01 <span>NEW DROP</span></button>
+        <button onClick={() => navigate("apparel")} className={view === "apparel" ? "active" : ""}>02 <span>APPAREL</span></button>
+        <button onClick={() => navigate("accessories")} className={view === "accessories" ? "active" : ""}>03 <span>EYEWEAR</span></button>
+        <button onClick={() => navigate("batteries")} className={view === "batteries" ? "active" : ""}>04 <span>BATTERIES</span></button>
+      </nav>
+
+      <section className="scene-wrap" aria-label="Interactive 3D Dime store">
+        <Canvas shadows camera={{ position: [9.6, 5.4, 11.2], fov: 42 }} dpr={[1, 1.75]} gl={{ antialias: true, powerPreference: "high-performance" }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.08; }}>
+          <Suspense fallback={null}><Store view={view} navRequest={navRequest} controlsRef={controlsRef} onSelect={setSelected} onTravel={() => { setStarted(true); setLocationLabel("FREE EXPLORE"); }} onInteract={() => setHelpOpen(false)} /></Suspense>
+        </Canvas>
+      </section>
+
+      {!started && <div className="intro-card"><p className="eyebrow">DIME INDUSTRIES PRESENTS</p><h1>Walk into<br />the higher side.</h1><p className="lede">Explore like Street View: drag to turn, click the floor or use W A S D to move, then use Q / E to lower or elevate your view.</p><button className="enter" onClick={() => navigate("new")}>ENTER STORE <ArrowRight size={17} /></button></div>}
+
+      {started && !selected && <>
+        <div className="view-ui"><div><p>NOW VIEWING</p><strong>{locationLabel}</strong></div><div className="view-controls"><button onClick={() => zoom(0.15)} aria-label="Zoom in"><ZoomIn size={16} /></button><button onClick={() => zoom(-0.15)} aria-label="Zoom out"><ZoomOut size={16} /></button></div></div>
+        <MovementControls onMove={moveCamera} onTurn={turn} />
+        <div className="product-rail" aria-label="Products in this area">{railProducts.map((product) => <button key={product.id} onClick={() => setSelected(product)} className={product.category === "EYEWEAR" ? "eyewear-product" : ""}><img src={product.image} alt="" /><span>{product.name}</span></button>)}</div>
+        <StoreMap view={view} navigate={navigate} />
+      </>}
+
+      {started && helpOpen && !selected && <div className="controls-coach"><button onClick={() => setHelpOpen(false)} aria-label="Dismiss navigation help"><X size={13} /></button><p>FULL STORE CONTROLS</p><div><span><Rotate3D size={15} /><b>DRAG</b><small>turn around</small></span><span><LocateFixed size={15} /><b>CLICK FLOOR</b><small>move there</small></span><span><Move3D size={15} /><b>W A S D</b><small>move freely</small></span><span><ArrowUp size={15} /><b>Q / E</b><small>down / up</small></span><span><ZoomIn size={15} /><b>SCROLL / PINCH</b><small>zoom</small></span><span><MousePointer2 size={15} /><b>RIGHT DRAG</b><small>side-step</small></span></div><p className="asset-credit">3D eyewear adapted from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos" target="_blank" rel="noreferrer">Sunglasses Khronos</a> by Darmstadt Graphics Group / Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. <a href="https://poly.pizza/m/8HBhazMls_z" target="_blank" rel="noreferrer">Folded T-shirts</a> by sirkitree, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.</p></div>}
+      <button className="info-button" onClick={() => setHelpOpen(!helpOpen)} aria-label="Navigation help"><Info size={16} /></button>
+      {selected && <ProductPanel product={selected} onClose={() => setSelected(null)} onAdd={addToBag} onNext={() => cycleProduct(1)} onPrevious={() => cycleProduct(-1)} />}
+      <div className={`toast ${added ? "show" : ""}`}><Check size={15} /> ADDED TO YOUR BAG</div>
+    </main>
+  );
+}
