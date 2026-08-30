@@ -213,6 +213,8 @@ function DetailedGarment({ kind, color, accent }: { kind: GarmentKind; color: st
         return next;
       });
       object.material = Array.isArray(object.material) ? materials : materials[0];
+      object.castShadow = sourceMaterials.some((source) => source.name.startsWith("FABRIC_PRIMARY"));
+      object.receiveShadow = false;
     });
     return copy;
   }, [accent, color, kind, scene]);
@@ -353,7 +355,8 @@ function Garment({ product, color, accent, position, phase, kind, onSelect }: {
   useCursor(hovered);
   useFrame((state, delta) => {
     if (!garment.current) return;
-    garment.current.rotation.x = Math.sin(state.clock.elapsedTime * 0.72 + phase) * 0.02;
+    const hoverTilt = hovered ? Math.sin(state.clock.elapsedTime * 1.1 + phase) * 0.008 : 0;
+    garment.current.rotation.x = THREE.MathUtils.damp(garment.current.rotation.x, hoverTilt, 8, delta);
     garment.current.position.x = THREE.MathUtils.damp(garment.current.position.x, hovered ? position[0] + 0.12 : position[0], 8, delta);
     const scale = THREE.MathUtils.damp(garment.current.scale.x, hovered ? 1.045 : 1, 9, delta);
     garment.current.scale.setScalar(scale);
@@ -386,7 +389,7 @@ function ApparelRack({ z, products, colors, onSelect }: { z: number; products: P
           <BlenderFixture name="ApparelRail" />
         </Suspense>
       </ModelBoundary>
-      {products.map((product, index) => <Garment key={`${z}-${product.id}-${index}`} product={product} color={colors[index]} accent={accents[index]} kind={kinds[index]} phase={index * 0.9} position={[0.11, 2.12, -1.25 + index * 0.64]} onSelect={onSelect} />)}
+      {products.map((product, index) => <Garment key={`${z}-${product.id}-${index}`} product={product} color={colors[index]} accent={accents[index]} kind={kinds[index]} phase={index * 0.9} position={[0.08 + index * 0.035, 2.12, (index - 1.5) * 0.7]} onSelect={onSelect} />)}
     </group>
   );
 }
@@ -422,7 +425,7 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
           </Suspense>
         </ModelBoundary>
       </group>
-      <Html position={[0, 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag ${hovered ? "active" : ""}`}><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      {hovered && <Html position={[0, 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
       <spotLight position={[0, 3.2, 1]} target-position={[0, 1.2, 0]} color={lensColor} intensity={3.4} angle={0.34} penumbra={0.8} distance={5} />
     </group>
   );
@@ -481,7 +484,7 @@ function AviatorDisplay({ product, position, onSelect }: { product: Product; pos
           </Suspense>
         </ModelBoundary>
       </group>
-      <Html position={[0, 2.18, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag ${hovered ? "active" : ""}`}><span>NEW · TRUE 3D MODEL</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      {hovered && <Html position={[0, 2.18, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>NEW · TRUE 3D MODEL</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
       <spotLight position={[0, 3.4, 1.1]} target-position={[0, 1.45, 0]} color="#b9ebff" intensity={3.1} angle={0.34} penumbra={0.85} distance={5} />
     </group>
   );
@@ -539,7 +542,7 @@ function SnapbackDisplay({ product, position, onSelect }: { product: Product; po
         </ModelBoundary>
         <RoundedBox args={[0.012, 0.11, 0.21]} radius={0.018} smoothness={2} position={[-0.3, 0.055, 0]}><meshStandardMaterial color="#d7ff3f" roughness={0.58} /></RoundedBox>
       </group>
-      <Html position={[-0.44, 0.78, 0]} center distanceFactor={6.5} style={{ pointerEvents: "none" }}><div className={`hero-tag dark ${hovered ? "active" : ""}`}><span>SCULPTED HEADWEAR</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      {hovered && <Html position={[-0.44, 0.78, 0]} center distanceFactor={6.5} style={{ pointerEvents: "none" }}><div className="hero-tag dark active"><span>SCULPTED HEADWEAR</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
       <spotLight position={[-1.6, 1.7, 0]} target-position={[0, 0.25, 0]} color="#e6f4ff" intensity={1.45} angle={0.42} penumbra={0.8} distance={4} />
     </group>
   );
@@ -594,7 +597,7 @@ function DuffleDisplay({ product, position, onSelect }: { product: Product; posi
           </Suspense>
         </ModelBoundary>
       </group>
-      <Html position={[0, -0.88, 0]} center distanceFactor={6.2} style={{ pointerEvents: "none" }}><div className={`hero-tag dark ${hovered ? "active" : ""}`}><span>SCULPTED DISPLAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
+      {hovered && <Html position={[0, -0.88, 0]} center distanceFactor={6.2} style={{ pointerEvents: "none" }}><div className="hero-tag dark active"><span>SCULPTED DISPLAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
     </group>
   );
 }
@@ -620,7 +623,7 @@ function BatteryLab({ product, onSelect }: { product: Product; onSelect: (produc
           </Suspense>
         </ModelBoundary>
       </group>
-      <Html position={[0, 2.9, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag dark ${hovered ? "active" : ""}`}><span>BATTERY + PACKAGING IN 3D</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>
+      {hovered && <Html position={[0, 2.9, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag dark active"><span>BATTERY + PACKAGING IN 3D</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>}
     </group>
   );
 }

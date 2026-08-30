@@ -345,7 +345,9 @@ def make_shield_sunglasses() -> None:
     for index in range(segments + 1):
         x = -half_width + (2 * half_width * index / segments)
         ratio = abs(x / half_width)
-        y = 0.02 + 0.105 * (1 - ratio ** 1.7)
+        # The wearer sits on +Y; bow the lens toward -Y so the visor wraps
+        # outward instead of collapsing inward toward the face.
+        y = 0.02 - 0.105 * (1 - ratio ** 1.7)
         top = 0.205 - 0.045 * ratio ** 1.65
         bottom = -0.17 + 0.082 * ratio ** 1.9
         vertices.extend([(x, y, bottom), (x, y, top)])
@@ -388,7 +390,7 @@ def make_shield_sunglasses() -> None:
         )
         uv_sphere(f"Nose_Pad_{side}", 0.047, (side * 0.095, -0.005, -0.095), MAT_GLASS, glasses_collection, scale=(0.58, 0.3, 0.78), parent=root)
     tube_curve("FRAME_Nose_Bridge", [(-0.13, 0.0, -0.04), (0, -0.03, -0.075), (0.13, 0.0, -0.04)], 0.012, MAT_BLACK, glasses_collection, parent=root)
-    text_mesh("FRAME_Dime_Mark", "DIME", (-0.58, 0.25, 0.08), (math.pi / 2, 0, 0), 0.055, 0.004, MAT_ACID, glasses_collection, parent=root)
+    text_mesh("FRAME_Dime_Mark", "DIME", (-0.58, -0.018, 0.08), (math.pi / 2, 0, 0), 0.055, 0.004, MAT_ACID, glasses_collection, parent=root)
 
 
 def duplicate_packaging(root: bpy.types.Object) -> list[str]:
@@ -465,33 +467,33 @@ def make_garments() -> None:
         [(-0.3, -0.45), (-0.31, 0.18), (-0.48, 0.13), (-0.54, 0.31), (-0.29, 0.45), (-0.15, 0.42), (-0.1, 0.49), (0.1, 0.49), (0.15, 0.42), (0.29, 0.45), (0.54, 0.31), (0.48, 0.13), (0.31, 0.18), (0.3, -0.45)],
         MAT_FABRIC_WORK,
     )
-    garment_panel("WorkShirt_Packet_Left", (0.014, 0.18, 0.15), (0.052, -0.13, 0.04), MAT_SEAM, work)
-    garment_panel("WorkShirt_Packet_Right", (0.014, 0.18, 0.15), (0.052, 0.13, 0.04), MAT_SEAM, work)
-    garment_panel("WorkShirt_Placket", (0.014, 0.035, 0.68), (0.054, 0, -0.04), MAT_CREAM, work, bevel=0.004)
+    garment_panel("WorkShirt_Packet_Left", (0.012, 0.18, 0.15), (0.066, -0.13, 0.04), MAT_SEAM, work, bevel=0.004)
+    garment_panel("WorkShirt_Packet_Right", (0.012, 0.18, 0.15), (0.066, 0.13, 0.04), MAT_SEAM, work, bevel=0.004)
+    garment_panel("WorkShirt_Placket", (0.012, 0.035, 0.68), (0.068, 0, -0.04), MAT_CREAM, work, bevel=0.003)
     for index in range(5):
-        cylinder(f"WorkShirt_Button_{index}", 0.014, 0.012, (0.065, 0, 0.22 - index * 0.13), MAT_BRUSHED, garment_collection, vertices=16, rotation=(0, math.pi / 2, 0), parent=work)
-    tube_curve("WorkShirt_Collar", [(0.055, -0.13, 0.42), (0.06, 0, 0.33), (0.055, 0.13, 0.42)], 0.018, MAT_CREAM, garment_collection, parent=work)
-    text_mesh("WorkShirt_Dime", "DIME", (0.065, 0.13, 0.09), (0, math.pi / 2, 0), 0.047, 0.002, MAT_ACID, garment_collection, parent=work)
+        cylinder(f"WorkShirt_Button_{index}", 0.014, 0.012, (0.082, 0, 0.22 - index * 0.13), MAT_BRUSHED, garment_collection, vertices=16, rotation=(0, math.pi / 2, 0), parent=work)
+    tube_curve("WorkShirt_Collar", [(0.073, -0.13, 0.42), (0.078, 0, 0.33), (0.073, 0.13, 0.42)], 0.018, MAT_CREAM, garment_collection, parent=work)
+    text_mesh("WorkShirt_Dime", "DIME", (0.084, 0.13, 0.09), (0, math.pi / 2, 0), 0.047, 0.002, MAT_ACID, garment_collection, parent=work)
 
     jersey = add_garment(
         "Jersey",
         [(-0.31, -0.43), (-0.32, 0.2), (-0.5, 0.18), (-0.56, 0.34), (-0.3, 0.46), (-0.13, 0.43), (0, 0.34), (0.13, 0.43), (0.3, 0.46), (0.56, 0.34), (0.5, 0.18), (0.32, 0.2), (0.31, -0.43)],
         MAT_FABRIC_JERSEY,
     )
-    tube_curve("Jersey_V_Neck", [(0.055, -0.14, 0.43), (0.062, 0, 0.31), (0.055, 0.14, 0.43)], 0.025, MAT_CREAM, garment_collection, parent=jersey)
+    tube_curve("Jersey_V_Neck", [(0.073, -0.14, 0.43), (0.08, 0, 0.31), (0.073, 0.14, 0.43)], 0.025, MAT_CREAM, garment_collection, parent=jersey)
     for y in (-0.28, 0.28):
-        garment_panel(f"Jersey_Side_Stripe_{y}", (0.014, 0.035, 0.58), (0.052, y, -0.04), MAT_ACID, jersey, bevel=0.004)
-    text_mesh("Jersey_Number", "10", (0.065, 0, 0.02), (0, math.pi / 2, 0), 0.18, 0.004, MAT_CREAM, garment_collection, parent=jersey)
-    text_mesh("Jersey_Dime", "DIME FC", (0.066, 0, -0.2), (0, math.pi / 2, 0), 0.045, 0.002, MAT_ACID, garment_collection, parent=jersey)
+        garment_panel(f"Jersey_Side_Stripe_{y}", (0.012, 0.035, 0.58), (0.067, y, -0.04), MAT_ACID, jersey, bevel=0.003)
+    text_mesh("Jersey_Number", "10", (0.084, 0, 0.02), (0, math.pi / 2, 0), 0.18, 0.004, MAT_CREAM, garment_collection, parent=jersey)
+    text_mesh("Jersey_Dime", "DIME FC", (0.085, 0, -0.2), (0, math.pi / 2, 0), 0.045, 0.002, MAT_ACID, garment_collection, parent=jersey)
 
     tee = add_garment(
         "Tee",
         [(-0.32, -0.46), (-0.33, 0.17), (-0.51, 0.15), (-0.58, 0.32), (-0.33, 0.45), (-0.14, 0.42), (-0.1, 0.49), (0.1, 0.49), (0.14, 0.42), (0.33, 0.45), (0.58, 0.32), (0.51, 0.15), (0.33, 0.17), (0.32, -0.46)],
         MAT_FABRIC_TEE,
     )
-    tube_curve("Tee_Collar", [(0.055, -0.12, 0.43), (0.065, 0, 0.37), (0.055, 0.12, 0.43)], 0.018, MAT_SEAM, garment_collection, parent=tee)
-    garment_panel("Tee_Artwork_Plate", (0.015, 0.31, 0.23), (0.053, 0, 0.04), MAT_CREAM, tee, bevel=0.015)
-    text_mesh("Tee_Worldwide", "WORLD\nWIDE", (0.067, 0, 0.04), (0, math.pi / 2, 0), 0.062, 0.003, MAT_DARK, garment_collection, parent=tee)
+    tube_curve("Tee_Collar", [(0.073, -0.12, 0.43), (0.08, 0, 0.37), (0.073, 0.12, 0.43)], 0.018, MAT_SEAM, garment_collection, parent=tee)
+    garment_panel("Tee_Artwork_Plate", (0.012, 0.31, 0.23), (0.068, 0, 0.04), MAT_CREAM, tee, bevel=0.005)
+    text_mesh("Tee_Worldwide", "WORLD\nWIDE", (0.086, 0, 0.04), (0, math.pi / 2, 0), 0.062, 0.003, MAT_DARK, garment_collection, parent=tee)
 
     hoodie = add_garment(
         "Hoodie",
@@ -503,11 +505,11 @@ def make_garments() -> None:
     hood.name = "Hoodie_Sculpted_Hood"
     hood.data.materials.append(MAT_FABRIC_HOODIE)
     hood.parent = hoodie
-    garment_panel("Hoodie_Kangaroo_Pocket", (0.018, 0.4, 0.16), (0.054, 0, -0.2), MAT_SEAM, hoodie, bevel=0.035)
+    garment_panel("Hoodie_Kangaroo_Pocket", (0.014, 0.4, 0.16), (0.069, 0, -0.2), MAT_SEAM, hoodie, bevel=0.008)
     for y in (-0.055, 0.055):
-        cylinder_between(f"Hoodie_Drawcord_{y}", (0.065, y, 0.36), (0.065, y, 0.1), 0.008, MAT_CREAM, garment_collection, vertices=12, parent=hoodie)
-        cylinder(f"Hoodie_Cord_End_{y}", 0.012, 0.035, (0.065, y, 0.085), MAT_BRUSHED, garment_collection, vertices=14, parent=hoodie)
-    text_mesh("Hoodie_Mark", "10/10", (0.069, 0, 0.02), (0, math.pi / 2, 0), 0.095, 0.003, MAT_ACID, garment_collection, parent=hoodie)
+        cylinder_between(f"Hoodie_Drawcord_{y}", (0.079, y, 0.36), (0.079, y, 0.1), 0.008, MAT_CREAM, garment_collection, vertices=12, parent=hoodie)
+        cylinder(f"Hoodie_Cord_End_{y}", 0.012, 0.035, (0.079, y, 0.085), MAT_BRUSHED, garment_collection, vertices=14, parent=hoodie)
+    text_mesh("Hoodie_Mark", "10/10", (0.086, 0, 0.02), (0, math.pi / 2, 0), 0.095, 0.003, MAT_ACID, garment_collection, parent=hoodie)
 
 
 def fluted_pedestal(name: str, location: tuple[float, float, float], radius: float, height: float, parent: bpy.types.Object) -> None:
