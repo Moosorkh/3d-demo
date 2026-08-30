@@ -422,7 +422,6 @@ def make_battery() -> None:
     button_z = device_bottom + device_height * 0.75
     cylinder("BATTERY_Button_Bezel", device_radius * 0.72, 0.028, (device_x, -device_radius - 0.006, button_z), MAT_BLACK, battery_collection, vertices=48, rotation=(math.pi / 2, 0, 0), bevel=0.006, parent=root)
     cylinder("BATTERY_Gold_Button", device_radius * 0.56, 0.031, (device_x, -device_radius - 0.021, button_z), MAT_DIME_GOLD, battery_collection, vertices=48, rotation=(math.pi / 2, 0, 0), bevel=0.006, parent=root)
-    bevelled_box("BATTERY_Button_Reflection", (0.007, 0.006, device_radius * 0.96), (device_x, -device_radius - 0.039, button_z), MAT_BLACK, battery_collection, bevel=0.002, segments=2, parent=root)
 
     text_mesh("BATTERY_Dime_Mark", "DIME", (device_x, -device_radius - 0.012, device_bottom + 0.095), (math.pi / 2, 0, 0), 0.052, 0.0015, MAT_WHITE, battery_collection, parent=root)
     text_mesh("BATTERY_Industries_Mark", "INDUSTRIES", (device_x, -device_radius - 0.013, device_bottom + 0.056), (math.pi / 2, 0, 0), 0.013, 0.001, MAT_WHITE, battery_collection, parent=root)

@@ -181,7 +181,7 @@ function DetailedShieldSunglasses({ lensColor }: { lensColor: string }) {
 }
 
 function DetailedBatteryProduct() {
-  const { scene } = useGLTF("/models/dime-battery-product.glb?v=mini5-accurate");
+  const { scene } = useGLTF("/models/dime-battery-product.glb?v=mini5-button-fix");
   const model = useMemo(() => cloneNamedModel(scene, "BatteryProduct"), [scene]);
   return <primitive object={model} dispose={null} />;
 }
