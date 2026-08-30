@@ -1,5 +1,12 @@
 # 3D model sources
 
+## Dime Blender upgrade
+
+The shield sunglasses, battery device, garment silhouettes, counter, apparel
+rail, eyewear pedestal, and central merchandise table are original project
+assets generated from `blender/build_dime_web_upgrade.py`. The battery carton
+uses Dime packaging artwork supplied in the connected project file.
+
 ## Aviator eyewear
 
 “Sunglasses Khronos” © 2024 Darmstadt Graphics Group GmbH; model and textures by Eric Chadwick; licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Modified for Dime. Original texture branding was removed and replaced with custom materials.

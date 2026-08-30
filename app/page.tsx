@@ -10,7 +10,6 @@ import {
   Environment,
   Html,
   RoundedBox,
-  Sparkles,
   useCursor,
   useGLTF,
   useTexture,
@@ -50,6 +49,7 @@ type Product = {
   description: string;
   featured?: boolean;
 };
+type GarmentKind = "work" | "jersey" | "tee" | "hoodie";
 
 const PRODUCTS: Product[] = [
   { id: "resin", name: "Resin Work Shirt", category: "NEW DROP", department: "new", price: 49.95, image: "/products/resin.jpg", color: "#d8c4a6", featured: true, description: "A lightweight utility button-up built to move from workbench to weekend." },
@@ -118,6 +118,107 @@ class ModelBoundary extends Component<{ children: ReactNode; fallback: ReactNode
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
+type FixtureName = "ConcreteCounter" | "ApparelRail" | "EyewearPedestal" | "MerchTable";
+
+function cloneNamedModel(scene: THREE.Group, name: string) {
+  const source = scene.getObjectByName(name);
+  if (!source) throw new Error(`Missing Blender model node: ${name}`);
+  const copy = source.clone(true);
+  copy.position.set(0, 0, 0);
+  copy.rotation.set(0, 0, 0);
+  copy.scale.set(1, 1, 1);
+  copy.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const materials = Array.isArray(object.material) ? object.material : [object.material];
+    const transparentSurface = materials.some((surface) => surface.transparent || surface.opacity < 0.95 || surface.name.toLowerCase().includes("glass"));
+    const texturedSurface = materials.some((surface) => surface instanceof THREE.MeshStandardMaterial && Boolean(surface.map));
+    const emissiveSurface = materials.some((surface) => surface instanceof THREE.MeshStandardMaterial && surface.emissiveIntensity > 0.3);
+    if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
+    const dimensions = object.geometry.boundingBox?.getSize(new THREE.Vector3()) ?? new THREE.Vector3();
+    const substantialSurface = Math.max(dimensions.x, dimensions.y, dimensions.z) > 0.14;
+    object.castShadow = !transparentSurface && !texturedSurface && !emissiveSurface && substantialSurface;
+    object.receiveShadow = !transparentSurface;
+  });
+  return copy;
+}
+
+function BlenderFixture({ name }: { name: FixtureName }) {
+  const { scene } = useGLTF("/models/dime-store-fixtures.glb");
+  const model = useMemo(() => cloneNamedModel(scene, name), [name, scene]);
+  return <primitive object={model} dispose={null} />;
+}
+
+function DetailedShieldSunglasses({ lensColor }: { lensColor: string }) {
+  const { scene } = useGLTF("/models/dime-shield-sunglasses.glb");
+  const model = useMemo(() => {
+    const copy = cloneNamedModel(scene, "ShieldSunglasses");
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
+      const materials = sourceMaterials.map((source) => {
+        if (!source.name.includes("LENS")) return source.clone();
+        return new THREE.MeshPhysicalMaterial({
+          name: source.name,
+          color: lensColor,
+          metalness: 0.34,
+          roughness: 0.055,
+          transmission: 0.23,
+          thickness: 0.04,
+          ior: 1.48,
+          transparent: true,
+          opacity: 0.84,
+          clearcoat: 1,
+          clearcoatRoughness: 0.035,
+          side: THREE.DoubleSide,
+        });
+      });
+      object.material = Array.isArray(object.material) ? materials : materials[0];
+      object.castShadow = !sourceMaterials.some((surface) => surface.name.includes("LENS") || surface.name.toLowerCase().includes("glass"));
+    });
+    return copy;
+  }, [lensColor, scene]);
+  return <primitive object={model} dispose={null} />;
+}
+
+function DetailedBatteryProduct() {
+  const { scene } = useGLTF("/models/dime-battery-product.glb");
+  const model = useMemo(() => cloneNamedModel(scene, "BatteryProduct"), [scene]);
+  return <primitive object={model} dispose={null} />;
+}
+
+const GARMENT_NODE_NAMES: Record<GarmentKind, string> = {
+  work: "WorkShirt",
+  jersey: "Jersey",
+  tee: "Tee",
+  hoodie: "Hoodie",
+};
+
+function DetailedGarment({ kind, color, accent }: { kind: GarmentKind; color: string; accent: string }) {
+  const { scene } = useGLTF("/models/dime-garment-kit.glb");
+  const model = useMemo(() => {
+    const copy = cloneNamedModel(scene, GARMENT_NODE_NAMES[kind]);
+    copy.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
+      const materials = sourceMaterials.map((source) => {
+        const next = source.clone();
+        if (next instanceof THREE.MeshStandardMaterial) {
+          if (source.name.startsWith("FABRIC_PRIMARY")) next.color.set(color);
+          if (source.name.includes("GARMENT_ACCENT_LIME") || source.name.includes("Acid_Lime")) {
+            next.color.set(accent);
+            next.emissive.set(accent);
+            next.emissiveIntensity = 0.16;
+          }
+        }
+        return next;
+      });
+      object.material = Array.isArray(object.material) ? materials : materials[0];
+    });
+    return copy;
+  }, [accent, color, kind, scene]);
+  return <primitive object={model} dispose={null} />;
+}
+
 function ProductFrame({ product, position, rotation = [0, 0, 0], size = [1.87, 2.5], onSelect }: {
   product: Product;
   position: [number, number, number];
@@ -178,38 +279,17 @@ function CeilingFan({ position, speed = 1 }: { position: [number, number, number
 }
 
 function ConcreteCounter() {
-  const veins = [
-    [-1.72, 0.32, -0.22, 1.18],
-    [-0.95, 0.9, 0.38, 0.92],
-    [-0.24, 0.45, -0.5, 1.34],
-    [0.55, 0.78, 0.26, 1.08],
-    [1.38, 0.34, -0.34, 0.72],
-  ] as const;
   return (
     <group position={[-3.65, 0, -1.05]}>
-      <RoundedBox args={[4.35, 1.38, 1.62]} radius={0.06} smoothness={4} position={[0, 0.7, 0]} castShadow>
-        <meshPhysicalMaterial color="#aaa398" roughness={0.58} clearcoat={0.16} clearcoatRoughness={0.7} />
-      </RoundedBox>
-      {veins.map(([x, y, rotation, width], index) => <mesh key={index} position={[x, y, 0.817]} rotation={[0, 0, rotation]}>
-        <planeGeometry args={[width, index % 2 ? 0.018 : 0.025]} /><meshBasicMaterial color={index % 2 ? "#d5cec3" : "#79736a"} transparent opacity={0.48} />
-      </mesh>)}
-      <mesh position={[0, 1.42, 0]} castShadow><boxGeometry args={[4.5, 0.09, 1.75]} /><meshStandardMaterial color="#d7d2c9" roughness={0.28} /></mesh>
-      <mesh position={[1.42, 1.76, 0]} rotation={[0, -0.15, 0]}><boxGeometry args={[0.64, 0.64, 0.07]} /><meshStandardMaterial color="#141413" /></mesh>
-      <group position={[-1.05, 1.75, 0]}>
-        <RoundedBox args={[1.55, 0.68, 1.12]} radius={0.035} smoothness={3}><meshPhysicalMaterial color="#dae2df" transparent opacity={0.22} roughness={0.08} transmission={0.62} /></RoundedBox>
-        {[-0.42, 0, 0.42].map((x, index) => <group key={x} position={[x, -0.2, 0]}>
-          <RoundedBox args={[0.28, 0.18 + index * 0.04, 0.42]} radius={0.035} smoothness={3}><meshStandardMaterial color={["#d7ff3f", "#e45b63", "#20211f"][index]} roughness={0.52} /></RoundedBox>
-          <mesh position={[0, 0.12 + index * 0.02, 0]}><boxGeometry args={[0.18, 0.012, 0.3]} /><meshStandardMaterial color="#f1eee7" /></mesh>
-        </group>)}
-      </group>
-      <Html position={[0.2, 0.77, 0.84]} center transform distanceFactor={5.5} style={{ pointerEvents: "none" }}><div className="counter-mark">DIME.</div></Html>
-      <mesh position={[0, 0.12, 0.84]}><boxGeometry args={[4.12, 0.11, 0.05]} /><meshStandardMaterial color="#fff2c6" emissive="#ffd674" emissiveIntensity={3} /></mesh>
-      <pointLight position={[0, 0.28, 0.95]} color="#ffdd9a" intensity={1.4} distance={3.5} />
+      <ModelBoundary fallback={<RoundedBox args={[4.35, 1.38, 1.62]} radius={0.06} smoothness={4} position={[0, 0.7, 0]} castShadow><meshStandardMaterial color="#aaa398" roughness={0.58} /></RoundedBox>}>
+        <Suspense fallback={<RoundedBox args={[4.35, 1.38, 1.62]} radius={0.06} smoothness={4} position={[0, 0.7, 0]} castShadow><meshStandardMaterial color="#aaa398" roughness={0.58} /></RoundedBox>}>
+          <BlenderFixture name="ConcreteCounter" />
+        </Suspense>
+      </ModelBoundary>
+      <pointLight position={[0, 0.24, 0.95]} color="#d7ff3f" intensity={0.85} distance={3.2} />
     </group>
   );
 }
-
-type GarmentKind = "work" | "jersey" | "tee" | "hoodie";
 
 function GarmentFallback({ color, accent, kind }: { color: string; accent: string; kind: GarmentKind }) {
   return (
@@ -286,13 +366,11 @@ function Garment({ product, color, accent, position, phase, kind, onSelect }: {
       onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
       onPointerOut={() => setHovered(false)}
     >
-      <ModelBoundary fallback={<GarmentFallback color={color} accent={accent} kind={kind} />}>
-        <Suspense fallback={<GarmentFallback color={color} accent={accent} kind={kind} />}>
-          <group rotation={[0, Math.PI / 2, 0]} scale={0.046}><Center><DetailedHangingTshirt color={color} /></Center></group>
+      <ModelBoundary fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
+        <Suspense fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
+          <group scale={[1, 0.9, 0.72]}><DetailedGarment kind={kind} color={color} accent={accent} /></group>
         </Suspense>
       </ModelBoundary>
-      <GarmentDetails kind={kind} accent={accent} />
-      <mesh position={[0, 0.52, 0]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.085, 0.011, 7, 20, Math.PI * 1.45]} /><meshStandardMaterial color="#242624" metalness={0.78} roughness={0.24} /></mesh>
       {hovered && <Html position={[0.38, 0.56, 0]} center distanceFactor={6.8} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>DETAIL 3D COLORWAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
     </group>
   );
@@ -303,8 +381,11 @@ function ApparelRack({ z, products, colors, onSelect }: { z: number; products: P
   const kinds: GarmentKind[] = ["work", "jersey", "tee", "hoodie"];
   return (
     <group position={[-5.52, 0, z]}>
-      <mesh position={[0, 2.64, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.65, 12]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>
-      {[-1.7, 1.7].map((mount) => <mesh key={mount} position={[-0.42, 2.64, mount]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.026, 0.026, 0.82, 10]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>)}
+      <ModelBoundary fallback={<mesh position={[0, 2.64, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.65, 12]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>}>
+        <Suspense fallback={<mesh position={[0, 2.64, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.65, 12]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>}>
+          <BlenderFixture name="ApparelRail" />
+        </Suspense>
+      </ModelBoundary>
       {products.map((product, index) => <Garment key={`${z}-${product.id}-${index}`} product={product} color={colors[index]} accent={accents[index]} kind={kinds[index]} phase={index * 0.9} position={[0.11, 2.12, -1.25 + index * 0.64]} onSelect={onSelect} />)}
     </group>
   );
@@ -328,16 +409,18 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
   });
   return (
     <group position={position} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
-      <mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.72, 0.84, 1.24, 40]} /><meshStandardMaterial color="#bdb8ae" roughness={0.62} /></mesh>
-      <mesh position={[0, 1.26, 0]}><cylinderGeometry args={[0.67, 0.67, 0.06, 40]} /><meshStandardMaterial color="#e9e6de" metalness={0.1} roughness={0.22} /></mesh>
+      <ModelBoundary fallback={<mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.72, 0.84, 1.24, 40]} /><meshStandardMaterial color="#bdb8ae" roughness={0.62} /></mesh>}>
+        <Suspense fallback={<mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.72, 0.84, 1.24, 40]} /><meshStandardMaterial color="#bdb8ae" roughness={0.62} /></mesh>}>
+          <BlenderFixture name="EyewearPedestal" />
+        </Suspense>
+      </ModelBoundary>
       <mesh ref={pulse} position={[0, 1.29, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.42, 0.47, 48]} /><meshBasicMaterial color={lensColor} transparent opacity={0.35} depthWrite={false} /></mesh>
       <group ref={glasses} position={[0, 1.48, 0]}>
-        <RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow>
-          <meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} />
-        </RoundedBox>
-        <mesh position={[0, 0.15, 0.06]}><boxGeometry args={[1.18, 0.055, 0.045]} /><meshStandardMaterial color="#141414" metalness={0.75} /></mesh>
-        <mesh position={[-0.58, 0.04, -0.3]} rotation={[0, -0.22, 0]}><boxGeometry args={[0.045, 0.045, 0.62]} /><meshStandardMaterial color="#151515" /></mesh>
-        <mesh position={[0.58, 0.04, -0.3]} rotation={[0, 0.22, 0]}><boxGeometry args={[0.045, 0.045, 0.62]} /><meshStandardMaterial color="#151515" /></mesh>
+        <ModelBoundary fallback={<RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow><meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} /></RoundedBox>}>
+          <Suspense fallback={<RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow><meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} /></RoundedBox>}>
+            <DetailedShieldSunglasses lensColor={lensColor} />
+          </Suspense>
+        </ModelBoundary>
       </group>
       <Html position={[0, 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag ${hovered ? "active" : ""}`}><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>
       <spotLight position={[0, 3.2, 1]} target-position={[0, 1.2, 0]} color={lensColor} intensity={3.4} angle={0.34} penumbra={0.8} distance={5} />
@@ -522,19 +605,22 @@ function BatteryLab({ product, onSelect }: { product: Product; onSelect: (produc
   useCursor(hovered);
   useFrame((state, delta) => {
     if (!device.current) return;
-    device.current.rotation.y += delta * (hovered ? 0.65 : 0.15);
-    device.current.position.y = 1.62 + Math.sin(state.clock.elapsedTime) * 0.035;
+    device.current.rotation.y += delta * (hovered ? 0.58 : 0.12);
+    device.current.rotation.z = THREE.MathUtils.damp(device.current.rotation.z, hovered ? -0.035 : 0, 6, delta);
+    device.current.position.y = 1.18 + Math.sin(state.clock.elapsedTime) * 0.035 + (hovered ? 0.08 : 0);
   });
   return (
     <group position={[4.72, 0, -6.5]} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
       <RoundedBox args={[2.7, 1.15, 1.65]} radius={0.08} smoothness={4} position={[0, 0.58, 0]} castShadow><meshPhysicalMaterial color="#c7c2b9" roughness={0.3} metalness={0.12} /></RoundedBox>
-      <RoundedBox args={[2.45, 0.82, 1.38]} radius={0.06} smoothness={4} position={[0, 1.28, 0]}><meshPhysicalMaterial color="#c9d6d2" transparent opacity={0.25} roughness={0.08} transmission={0.65} /></RoundedBox>
-      <group ref={device} position={[0, 1.62, 0]}>
-        <RoundedBox args={[0.42, 1.18, 0.25]} radius={0.14} smoothness={5}><meshStandardMaterial color="#111" roughness={0.22} metalness={0.48} /></RoundedBox>
-        <mesh position={[0, 0.06, 0.135]}><circleGeometry args={[0.07, 24]} /><meshStandardMaterial color={hovered ? "#d7ff3f" : "#f5f0e8"} emissive={hovered ? "#d7ff3f" : "#000"} emissiveIntensity={2} /></mesh>
-        <mesh position={[0, 0.67, 0]}><cylinderGeometry args={[0.085, 0.1, 0.18, 24]} /><meshStandardMaterial color="#9d9d9b" metalness={0.9} /></mesh>
+      <RoundedBox args={[2.45, 1.52, 1.38]} radius={0.06} smoothness={4} position={[0, 1.82, 0]}><meshPhysicalMaterial color="#c9d6d2" transparent opacity={0.17} roughness={0.055} transmission={0.76} thickness={0.025} /></RoundedBox>
+      <group ref={device} position={[0, 1.18, 0]}>
+        <ModelBoundary fallback={<RoundedBox args={[0.42, 1.18, 0.25]} radius={0.14} smoothness={5}><meshStandardMaterial color="#111" roughness={0.22} metalness={0.48} /></RoundedBox>}>
+          <Suspense fallback={<RoundedBox args={[0.42, 1.18, 0.25]} radius={0.14} smoothness={5}><meshStandardMaterial color="#111" roughness={0.22} metalness={0.48} /></RoundedBox>}>
+            <DetailedBatteryProduct />
+          </Suspense>
+        </ModelBoundary>
       </group>
-      <Html position={[0, 2.3, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag dark"><span>BATTERY LAB</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>
+      <Html position={[0, 2.9, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className={`hero-tag dark ${hovered ? "active" : ""}`}><span>BATTERY + PACKAGING IN 3D</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>
     </group>
   );
 }
@@ -661,14 +747,17 @@ function FoldedStack({ colors, rotation }: { colors: readonly string[]; rotation
 function MerchTable() {
   return (
     <group position={[0, 0, -4.25]}>
-      <RoundedBox args={[2.9, 0.15, 5.25]} radius={0.045} smoothness={3} position={[0, 1.1, 0]} castShadow><meshPhysicalMaterial color="#20211f" roughness={0.36} metalness={0.18} clearcoat={0.35} /></RoundedBox>
-      <mesh position={[0, 0.55, 0]}><boxGeometry args={[0.13, 1.1, 4.8]} /><meshStandardMaterial color="#262725" metalness={0.65} /></mesh>
-      <mesh position={[0, 1.195, 0]}><boxGeometry args={[2.66, 0.025, 4.95]} /><meshStandardMaterial color="#373933" emissive="#9cab55" emissiveIntensity={0.1} /></mesh>
+      <ModelBoundary fallback={<RoundedBox args={[2.9, 0.15, 5.25]} radius={0.045} smoothness={3} position={[0, 1.1, 0]} castShadow><meshPhysicalMaterial color="#20211f" roughness={0.36} metalness={0.18} clearcoat={0.35} /></RoundedBox>}>
+        <Suspense fallback={<RoundedBox args={[2.9, 0.15, 5.25]} radius={0.045} smoothness={3} position={[0, 1.1, 0]} castShadow><meshPhysicalMaterial color="#20211f" roughness={0.36} metalness={0.18} clearcoat={0.35} /></RoundedBox>}>
+          <BlenderFixture name="MerchTable" />
+        </Suspense>
+      </ModelBoundary>
       {FOLDED_STACKS.map((stack, stackIndex) => <group key={stackIndex} position={[stack.x, 1.37, stack.z]}><FoldedStack colors={stack.colors} rotation={(stackIndex - 1) * 0.11} /></group>)}
       <group position={[0.84, 1.46, -1.52]} rotation={[0, -0.16, 0]}>
         <mesh><boxGeometry args={[0.72, 0.48, 0.035]} /><meshStandardMaterial color="#ece8de" /></mesh>
         <Html center transform distanceFactor={7} position={[0, 0, 0.025]} style={{ pointerEvents: "none" }}><div className="table-card">NEW DROP<br /><b>002</b></div></Html>
       </group>
+      <pointLight position={[0, 0.9, 0]} color="#d7ff3f" intensity={0.38} distance={3.4} />
     </group>
   );
 }
@@ -828,7 +917,21 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
   return (
     <>
       <color attach="background" args={["#d9d6ce"]} /><fog attach="fog" args={["#d9d6ce", 17, 32]} />
-      <ambientLight intensity={0.82} /><hemisphereLight args={["#eef5ff", "#71503d", 0.72]} /><directionalLight position={[5, 11, 7]} intensity={2.15} castShadow shadow-mapSize={[1024, 1024]} />
+      <ambientLight intensity={0.58} /><hemisphereLight args={["#eef5ff", "#71503d", 0.52]} />
+      <directionalLight
+        position={[5, 11, 7]}
+        intensity={2.5}
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-camera-near={1}
+        shadow-camera-far={30}
+        shadow-camera-left={-9}
+        shadow-camera-right={9}
+        shadow-camera-top={9}
+        shadow-camera-bottom={-9}
+        shadow-normalBias={0.025}
+        shadow-bias={-0.00025}
+      />
       <FloorTiles onTravel={travelTo} />
       <mesh position={[0, 3.5, -8.5]} receiveShadow><boxGeometry args={[13, 7, 0.3]} /><meshStandardMaterial color="#4c2c20" roughness={0.67} /></mesh>
       {[-4.35, -2.17, 0, 2.17, 4.35].map((x, index) => <mesh key={x} position={[x, 3.5, -8.31]}><boxGeometry args={[0.045, 7, 0.05]} /><meshStandardMaterial color={index % 2 ? "#341d16" : "#5a3425"} /></mesh>)}
@@ -854,7 +957,6 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
       <ArtDeckWall />
       <MerchTable />
       {[[-0.78, -2.4], [0.78, -3.8], [-0.78, -5.2]].map(([x, z], index) => <group key={index} position={[x, 0, z]}><mesh position={[0, 0.42, 0]}><cylinderGeometry args={[0.24, 0.28, 0.84, 20]} /><meshStandardMaterial color="#31322f" metalness={0.55} /></mesh><mesh position={[0, 0.87, 0]}><cylinderGeometry args={[0.43, 0.43, 0.08, 24]} /><meshStandardMaterial color="#5c4939" /></mesh></group>)}
-      <Sparkles count={36} scale={[12, 6, 13]} position={[0, 3.3, -1.5]} size={1.2} speed={0.16} opacity={0.16} color="#fff8de" />
       <ContactShadows frames={1} position={[0, 0.02, -2]} opacity={0.46} scale={18} blur={2.6} far={9} /><Environment files="/environment/empty-warehouse-1k.hdr" />
       <CameraControls
         ref={controlsRef}

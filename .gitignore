@@ -37,6 +37,7 @@ yarn-error.log*
 *.p12
 *.pfx
 *.log
+*.blend1
 
 # vercel
 .vercel
