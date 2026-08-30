@@ -148,15 +148,76 @@ function BlenderFixture({ name }: { name: FixtureName }) {
   return <primitive object={model} dispose={null} />;
 }
 
-function DetailedShieldSunglasses({ lensColor }: { lensColor: string }) {
-  const { scene } = useGLTF("/models/dime-shield-sunglasses.glb");
+function DetailedShieldSunglasses({ productId, lensColor }: { productId: Product["id"]; lensColor: string }) {
+  const isAquamarine = productId === "aquamarine";
+  const modelUrl = isAquamarine
+    ? "/models/dime-aquamarine-shield-sunglasses.glb?v=aquamarine-v3"
+    : "/models/dime-shield-sunglasses.glb";
+  const rootName = isAquamarine ? "AquamarineShieldSunglasses" : "ShieldSunglasses";
+  const { scene } = useGLTF(modelUrl);
   const model = useMemo(() => {
-    const copy = cloneNamedModel(scene, "ShieldSunglasses");
+    const copy = cloneNamedModel(scene, rootName);
     copy.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
       const materials = sourceMaterials.map((source) => {
-        if (!source.name.includes("LENS")) return source.clone();
+        if (!source.name.includes("LENS")) {
+          const next = source.clone();
+          if (isAquamarine && next instanceof THREE.MeshPhysicalMaterial && (next.transparent || next.transmission > 0)) {
+            next.transparent = true;
+            next.depthWrite = false;
+            next.opacity = Math.min(next.opacity, 0.44);
+            next.roughness = Math.min(next.roughness, 0.06);
+            next.side = THREE.FrontSide;
+            object.renderOrder = 2;
+          }
+          return next;
+        }
+        if (isAquamarine) {
+          const geometry = object.geometry.clone();
+          geometry.computeBoundingBox();
+          const bounds = geometry.boundingBox!;
+          const size = bounds.getSize(new THREE.Vector3());
+          const verticalAxis = size.y >= size.z ? "y" : "z";
+          const min = bounds.min[verticalAxis];
+          const span = Math.max(0.0001, size[verticalAxis]);
+          const positions = geometry.getAttribute("position");
+          const colors = new Float32Array(positions.count * 3);
+          const blush = new THREE.Color("#f1aeb2");
+          const transition = new THREE.Color("#e4e7ef");
+          const aquamarine = new THREE.Color("#91d0ef");
+          const sample = new THREE.Color();
+          for (let index = 0; index < positions.count; index += 1) {
+            const value = verticalAxis === "y" ? positions.getY(index) : positions.getZ(index);
+            const height = THREE.MathUtils.clamp((value - min) / span, 0, 1);
+            if (height < 0.42) sample.lerpColors(blush, transition, height / 0.42);
+            else sample.lerpColors(transition, aquamarine, (height - 0.42) / 0.58);
+            colors[index * 3] = sample.r;
+            colors[index * 3 + 1] = sample.g;
+            colors[index * 3 + 2] = sample.b;
+          }
+          geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+          object.geometry = geometry;
+          object.renderOrder = 3;
+          return new THREE.MeshPhysicalMaterial({
+            name: source.name,
+            color: "#ffffff",
+            vertexColors: true,
+            metalness: 0,
+            roughness: 0.035,
+            transmission: 0.88,
+            thickness: 0.022,
+            ior: 1.49,
+            attenuationColor: new THREE.Color("#d8edf3"),
+            attenuationDistance: 1.4,
+            transparent: true,
+            opacity: 1,
+            clearcoat: 1,
+            clearcoatRoughness: 0.025,
+            side: THREE.FrontSide,
+            depthWrite: false,
+          });
+        }
         return new THREE.MeshPhysicalMaterial({
           name: source.name,
           color: lensColor,
@@ -174,9 +235,10 @@ function DetailedShieldSunglasses({ lensColor }: { lensColor: string }) {
       });
       object.material = Array.isArray(object.material) ? materials : materials[0];
       object.castShadow = !sourceMaterials.some((surface) => surface.name.includes("LENS") || surface.name.toLowerCase().includes("glass"));
+      object.receiveShadow = object.castShadow;
     });
     return copy;
-  }, [lensColor, scene]);
+  }, [isAquamarine, lensColor, rootName, scene]);
   return <primitive object={model} dispose={null} />;
 }
 
@@ -397,17 +459,25 @@ function ApparelRack({ z, products, colors, onSelect }: { z: number; products: P
 function SunglassesDisplay({ product, position, lensColor, onSelect }: { product: Product; position: [number, number, number]; lensColor: string; onSelect: (product: Product) => void }) {
   const glasses = useRef<THREE.Group>(null);
   const pulse = useRef<THREE.Mesh>(null);
+  const isAquamarine = product.id === "aquamarine";
+  const displayHeight = isAquamarine ? 1.64 : 1.48;
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
   useFrame((state, delta) => {
     if (glasses.current) {
-      glasses.current.rotation.y += delta * (hovered ? 0.72 : 0.22);
-      glasses.current.position.y = 1.48 + Math.sin(state.clock.elapsedTime * 1.25) * 0.045 + (hovered ? 0.11 : 0);
+      if (isAquamarine) {
+        const presentationYaw = -0.87 + Math.sin(state.clock.elapsedTime * 0.42) * (hovered ? 0.085 : 0.045);
+        glasses.current.rotation.y = THREE.MathUtils.damp(glasses.current.rotation.y, presentationYaw, hovered ? 6 : 3.5, delta);
+        glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 0.8) * 0.006 + (hovered ? 0.065 : 0);
+      } else {
+        glasses.current.rotation.y += delta * (hovered ? 0.72 : 0.22);
+        glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 1.25) * 0.045 + (hovered ? 0.11 : 0);
+      }
     }
     if (pulse.current) {
       const scale = 1 + ((state.clock.elapsedTime * 0.65) % 1) * 0.75;
       pulse.current.scale.setScalar(scale);
-      (pulse.current.material as THREE.MeshBasicMaterial).opacity = 0.42 * (2 - scale);
+      (pulse.current.material as THREE.MeshBasicMaterial).opacity = (isAquamarine ? 0.16 : 0.42) * (2 - scale);
     }
   });
   return (
@@ -417,16 +487,16 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
           <BlenderFixture name="EyewearPedestal" />
         </Suspense>
       </ModelBoundary>
-      <mesh ref={pulse} position={[0, 1.29, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.42, 0.47, 48]} /><meshBasicMaterial color={lensColor} transparent opacity={0.35} depthWrite={false} /></mesh>
-      <group ref={glasses} position={[0, 1.48, 0]}>
+      <mesh ref={pulse} position={[0, 1.29, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.42, 0.47, 48]} /><meshBasicMaterial color={lensColor} transparent opacity={isAquamarine ? 0.14 : 0.35} depthWrite={false} /></mesh>
+      <group ref={glasses} position={[0, displayHeight, 0]}>
         <ModelBoundary fallback={<RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow><meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} /></RoundedBox>}>
           <Suspense fallback={<RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow><meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} /></RoundedBox>}>
-            <DetailedShieldSunglasses lensColor={lensColor} />
+            <DetailedShieldSunglasses productId={product.id} lensColor={lensColor} />
           </Suspense>
         </ModelBoundary>
       </group>
       {hovered && <Html position={[0, 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
-      <spotLight position={[0, 3.2, 1]} target-position={[0, 1.2, 0]} color={lensColor} intensity={3.4} angle={0.34} penumbra={0.8} distance={5} />
+      <spotLight position={[0, 3.2, 1]} target-position={[0, isAquamarine ? displayHeight : 1.2, 0]} color={isAquamarine ? "#eef8ff" : lensColor} intensity={isAquamarine ? 1.05 : 3.4} angle={0.34} penumbra={0.8} distance={5} />
     </group>
   );
 }
@@ -1247,7 +1317,7 @@ export default function Home() {
         <StoreMap view={view} navigate={navigate} />
       </>}
 
-      {started && helpOpen && !selected && <div className="controls-coach"><button onClick={() => setHelpOpen(false)} aria-label="Dismiss navigation help"><X size={13} /></button><p>FULL STORE CONTROLS</p><div><span><Rotate3D size={15} /><b>DRAG</b><small>turn around</small></span><span><LocateFixed size={15} /><b>CLICK FLOOR</b><small>move there</small></span><span><Move3D size={15} /><b>W A S D</b><small>move freely</small></span><span><ArrowUp size={15} /><b>Q / E</b><small>down / up</small></span><span><ZoomIn size={15} /><b>SCROLL / PINCH</b><small>zoom</small></span><span><MousePointer2 size={15} /><b>RIGHT DRAG</b><small>side-step</small></span></div><p className="asset-credit">3D eyewear adapted from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos" target="_blank" rel="noreferrer">Sunglasses Khronos</a> by Darmstadt Graphics Group / Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. <a href="https://poly.pizza/m/8HBhazMls_z" target="_blank" rel="noreferrer">Folded T-shirts</a> by sirkitree, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.</p></div>}
+      {started && helpOpen && !selected && <div className="controls-coach"><button onClick={() => setHelpOpen(false)} aria-label="Dismiss navigation help"><X size={13} /></button><p>FULL STORE CONTROLS</p><div><span><Rotate3D size={15} /><b>DRAG</b><small>turn around</small></span><span><LocateFixed size={15} /><b>CLICK FLOOR</b><small>move there</small></span><span><Move3D size={15} /><b>W A S D</b><small>move freely</small></span><span><ArrowUp size={15} /><b>Q / E</b><small>down / up</small></span><span><ZoomIn size={15} /><b>SCROLL / PINCH</b><small>zoom</small></span><span><MousePointer2 size={15} /><b>RIGHT DRAG</b><small>side-step</small></span></div><p className="asset-credit">3D aviator eyewear adapted from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos" target="_blank" rel="noreferrer">Sunglasses Khronos</a> by Darmstadt Graphics Group / Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. <a href="https://poly.pizza/m/8HBhazMls_z" target="_blank" rel="noreferrer">Folded T-shirts</a> by sirkitree, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.</p></div>}
       <button className="info-button" onClick={() => setHelpOpen(!helpOpen)} aria-label="Navigation help"><Info size={16} /></button>
       {selected && <ProductPanel product={selected} onClose={() => setSelected(null)} onAdd={addToBag} onNext={() => cycleProduct(1)} onPrevious={() => cycleProduct(-1)} />}
       <div className={`toast ${added ? "show" : ""}`}><Check size={15} /> ADDED TO YOUR BAG</div>
