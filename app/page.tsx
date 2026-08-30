@@ -181,7 +181,7 @@ function DetailedShieldSunglasses({ lensColor }: { lensColor: string }) {
 }
 
 function DetailedBatteryProduct() {
-  const { scene } = useGLTF("/models/dime-battery-product.glb");
+  const { scene } = useGLTF("/models/dime-battery-product.glb?v=mini5-accurate");
   const model = useMemo(() => cloneNamedModel(scene, "BatteryProduct"), [scene]);
   return <primitive object={model} dispose={null} />;
 }
@@ -602,28 +602,40 @@ function DuffleDisplay({ product, position, onSelect }: { product: Product; posi
   );
 }
 
+function BatteryFallback() {
+  return (
+    <group>
+      <RoundedBox args={[0.44, 1.19, 0.36]} radius={0.018} smoothness={3} position={[0.22, 0.615, 0]} castShadow><meshStandardMaterial color="#eff2ef" roughness={0.4} /></RoundedBox>
+      <mesh position={[-0.15, 0.415, 0]} castShadow><cylinderGeometry args={[0.095, 0.095, 0.78, 48]} /><meshPhysicalMaterial color="#101211" roughness={0.22} metalness={0.68} clearcoat={0.72} /></mesh>
+      {[0.038, 0.792].map((y) => <mesh key={y} position={[-0.15, y, 0]}><cylinderGeometry args={[0.097, 0.097, 0.026, 48]} /><meshStandardMaterial color="#d9941b" roughness={0.18} metalness={0.96} /></mesh>)}
+      <mesh position={[-0.15, 0.61, 0.103]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.068, 0.068, 0.025, 40]} /><meshStandardMaterial color="#d9941b" roughness={0.18} metalness={0.96} /></mesh>
+    </group>
+  );
+}
+
 function BatteryLab({ product, onSelect }: { product: Product; onSelect: (product: Product) => void }) {
   const device = useRef<THREE.Group>(null);
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
   useFrame((state, delta) => {
     if (!device.current) return;
-    device.current.rotation.y += delta * (hovered ? 0.58 : 0.12);
-    device.current.rotation.z = THREE.MathUtils.damp(device.current.rotation.z, hovered ? -0.035 : 0, 6, delta);
-    device.current.position.y = 1.18 + Math.sin(state.clock.elapsedTime) * 0.035 + (hovered ? 0.08 : 0);
+    const heroAngle = -0.6 + Math.sin(state.clock.elapsedTime * 0.42) * (hovered ? 0.12 : 0.055);
+    device.current.rotation.y = THREE.MathUtils.damp(device.current.rotation.y, heroAngle, 5.5, delta);
+    device.current.rotation.z = THREE.MathUtils.damp(device.current.rotation.z, 0, 7, delta);
+    device.current.position.y = THREE.MathUtils.damp(device.current.position.y, hovered ? 1.22 : 1.17, 7, delta);
   });
   return (
     <group position={[4.72, 0, -6.5]} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
-      <RoundedBox args={[2.7, 1.15, 1.65]} radius={0.08} smoothness={4} position={[0, 0.58, 0]} castShadow><meshPhysicalMaterial color="#c7c2b9" roughness={0.3} metalness={0.12} /></RoundedBox>
-      <RoundedBox args={[2.45, 1.52, 1.38]} radius={0.06} smoothness={4} position={[0, 1.82, 0]}><meshPhysicalMaterial color="#c9d6d2" transparent opacity={0.17} roughness={0.055} transmission={0.76} thickness={0.025} /></RoundedBox>
-      <group ref={device} position={[0, 1.18, 0]}>
-        <ModelBoundary fallback={<RoundedBox args={[0.42, 1.18, 0.25]} radius={0.14} smoothness={5}><meshStandardMaterial color="#111" roughness={0.22} metalness={0.48} /></RoundedBox>}>
-          <Suspense fallback={<RoundedBox args={[0.42, 1.18, 0.25]} radius={0.14} smoothness={5}><meshStandardMaterial color="#111" roughness={0.22} metalness={0.48} /></RoundedBox>}>
+      <RoundedBox args={[1.86, 0.94, 1.05]} radius={0.07} smoothness={4} position={[0, 0.48, 0]} castShadow><meshPhysicalMaterial color="#c7c2b9" roughness={0.3} metalness={0.12} /></RoundedBox>
+      <RoundedBox args={[1.66, 1.38, 0.9]} radius={0.055} smoothness={4} position={[0, 1.58, 0]}><meshPhysicalMaterial color="#d9e1de" transparent opacity={0.11} roughness={0.025} transmission={0.92} thickness={0.018} depthWrite={false} /></RoundedBox>
+      <group ref={device} position={[0, 1.17, 0]} rotation={[0, -0.6, 0]}>
+        <ModelBoundary fallback={<BatteryFallback />}>
+          <Suspense fallback={<BatteryFallback />}>
             <DetailedBatteryProduct />
           </Suspense>
         </ModelBoundary>
       </group>
-      {hovered && <Html position={[0, 2.9, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag dark active"><span>BATTERY + PACKAGING IN 3D</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>}
+      {hovered && <Html position={[0, 2.55, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag dark active"><span>400mAh · UNIVERSAL 510</span><b>MINI 5TH GEN.</b><small>CLICK TO EXPLORE</small></div></Html>}
     </group>
   );
 }

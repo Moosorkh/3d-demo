@@ -4,8 +4,8 @@
 
 The shield sunglasses, battery device, garment silhouettes, counter, apparel
 rail, eyewear pedestal, and central merchandise table are original project
-assets generated from `blender/build_dime_web_upgrade.py`. The battery carton
-uses Dime packaging artwork supplied in the connected project file.
+assets generated from `blender/build_dime_web_upgrade.py`. The Mini 5th Gen
+battery and carton were authored from Dime's official product reference image.
 
 ## Aviator eyewear
 

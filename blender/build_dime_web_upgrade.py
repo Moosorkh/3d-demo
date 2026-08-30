@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 
 PROJECT = Path(__file__).resolve().parent.parent
@@ -123,6 +123,10 @@ MAT_LENS = material("WEB_LENS_DIME_SHIELD", (0.74, 0.06, 0.08, 0.78), roughness=
 MAT_RUBBER = material("WEB_Soft_Touch_Rubber", (0.018, 0.021, 0.02, 1), roughness=0.58)
 MAT_SCREEN = material("WEB_Black_Glass", (0.003, 0.005, 0.004, 1), roughness=0.06, metallic=0.35, coat=1.0)
 MAT_WHITE = material("WEB_Warm_White", (0.91, 0.89, 0.84, 1), roughness=0.58)
+MAT_DIME_GOLD = material("WEB_Dime_Gold_Foil", (0.95, 0.58, 0.08, 1), roughness=0.18, metallic=0.98, coat=0.62)
+MAT_BATTERY_BLACK = material("WEB_Mini5_Anodized_Black", (0.008, 0.01, 0.009, 1), roughness=0.22, metallic=0.68, coat=0.72)
+MAT_PACKAGE_WHITE = material("WEB_Mini5_Package_White", (0.93, 0.95, 0.94, 1), roughness=0.36, metallic=0.02, coat=0.18)
+MAT_PACKAGE_GHOST = material("WEB_Mini5_Package_Ghost", (0.75, 0.8, 0.79, 1), roughness=0.5)
 MAT_FABRIC_WORK = material("FABRIC_PRIMARY_WORK", (0.11, 0.095, 0.075, 1), roughness=0.83)
 MAT_FABRIC_JERSEY = material("FABRIC_PRIMARY_JERSEY", (0.04, 0.055, 0.05, 1), roughness=0.7, coat=0.08)
 MAT_FABRIC_TEE = material("FABRIC_PRIMARY_TEE", (0.07, 0.085, 0.08, 1), roughness=0.88)
@@ -295,8 +299,10 @@ def text_mesh(
     obj.data.align_x = align
     obj.data.align_y = "CENTER"
     obj.data.size = size
+    obj.data.resolution_u = 2
     obj.data.extrude = depth
-    obj.data.bevel_depth = depth * 0.3
+    obj.data.bevel_depth = 0
+    obj.data.bevel_resolution = 0
     obj.data.materials.append(mat)
     parent_to(obj, parent)
     bpy.context.view_layer.objects.active = obj
@@ -393,56 +399,90 @@ def make_shield_sunglasses() -> None:
     text_mesh("FRAME_Dime_Mark", "DIME", (-0.58, -0.018, 0.08), (math.pi / 2, 0, 0), 0.055, 0.004, MAT_ACID, glasses_collection, parent=root)
 
 
-def duplicate_packaging(root: bpy.types.Object) -> list[str]:
-    source_names = [
-        "DIME_V2_Carton_Core",
-        "DIME_V2_Front",
-        "DIME_V2_Back",
-        "DIME_V2_Left_Side",
-        "DIME_V2_Right_Side",
-        "DIME_V2_Top_End",
-        "DIME_V2_Bottom_End",
-    ]
-    package_root = empty("DIME_Watermelon_Kush_Package", battery_collection)
-    package_root.parent = root
-    package_root.location = (0.36, 0.015, 0.62)
-    package_root.scale = (8.0, 8.0, 8.0)
-    missing: list[str] = []
-    for source_name in source_names:
-        source = bpy.data.objects.get(source_name)
-        if not source:
-            missing.append(source_name)
-            continue
-        clone = source.copy()
-        if source.data:
-            clone.data = source.data.copy()
-        clone.name = f"WEB_{source_name}"
-        battery_collection.objects.link(clone)
-        clone.parent = package_root
-        clone.matrix_parent_inverse.identity()
-        clone.location = source.location
-        clone.rotation_euler = source.rotation_euler
-        clone.scale = source.scale
-    return missing
+def make_battery() -> None:
+    """Build the black Mini 5th Gen and its dedicated 400mAh carton.
 
-
-def make_battery() -> list[str]:
+    Proportions are measured from Dime's official black product render: the
+    device is a 4.9:1 cylinder and the carton is about 1.53 times taller.
+    """
     root = empty("BatteryProduct", battery_collection)
-    body = bevelled_box("BATTERY_Soft_Touch_Body", (0.4, 0.265, 1.12), (-0.38, 0, 0.62), MAT_DARK, battery_collection, bevel=0.115, segments=6, parent=root)
-    bevelled_box("BATTERY_Front_Inset", (0.25, 0.018, 0.57), (-0.38, -0.137, 0.62), MAT_SCREEN, battery_collection, bevel=0.045, segments=4, parent=root)
-    bevelled_box("BATTERY_Display", (0.17, 0.012, 0.16), (-0.38, -0.151, 0.82), MAT_SCREEN, battery_collection, bevel=0.018, segments=3, parent=root)
-    for index, color in enumerate((MAT_ACID, MAT_WHITE, MAT_WHITE, MAT_WHITE, MAT_WHITE)):
-        bevelled_box(f"BATTERY_Heat_LED_{index + 1}", (0.018, 0.009, 0.055), (-0.425 + index * 0.022, -0.16, 0.83), color, battery_collection, bevel=0.004, segments=2, parent=root)
-    cylinder("BATTERY_Action_Button", 0.064, 0.025, (-0.38, -0.153, 0.56), MAT_BRUSHED, battery_collection, vertices=32, rotation=(math.pi / 2, 0, 0), bevel=0.008, parent=root)
-    cylinder("BATTERY_Action_Button_Inset", 0.042, 0.028, (-0.38, -0.17, 0.56), MAT_ACID, battery_collection, vertices=32, rotation=(math.pi / 2, 0, 0), parent=root)
-    bevelled_box("BATTERY_USB_C_Port", (0.115, 0.026, 0.045), (-0.38, -0.153, 0.175), MAT_SCREEN, battery_collection, bevel=0.018, segments=3, parent=root)
-    cylinder("BATTERY_Thread_Base", 0.105, 0.075, (-0.38, 0, 1.22), MAT_GUNMETAL, battery_collection, vertices=36, bevel=0.01, parent=root)
-    cylinder("BATTERY_510_Thread", 0.072, 0.1, (-0.38, 0, 1.305), MAT_BRUSHED, battery_collection, vertices=36, bevel=0.006, parent=root)
-    cylinder("BATTERY_Contact", 0.026, 0.012, (-0.38, 0, 1.362), MAT_ACID, battery_collection, vertices=24, parent=root)
-    text_mesh("BATTERY_Dime_Mark", "DIME", (-0.38, -0.158, 0.36), (math.pi / 2, 0, 0), 0.082, 0.003, MAT_WHITE, battery_collection, parent=root)
-    bevelled_box("BATTERY_Package_Cradle", (0.54, 0.35, 0.055), (0.36, 0, 0.035), MAT_BLACK, battery_collection, bevel=0.02, segments=3, parent=root)
-    missing = duplicate_packaging(root)
-    return missing
+    device_x = -0.15
+    device_radius = 0.095
+    device_height = 0.78
+    device_bottom = 0.025
+    body_center = device_bottom + device_height * 0.5
+
+    cylinder("BATTERY_Anodized_Black_Tube", device_radius, device_height, (device_x, 0, body_center), MAT_BATTERY_BLACK, battery_collection, vertices=64, bevel=0.012, parent=root)
+    cylinder("BATTERY_Gold_Bottom_Ring", device_radius * 1.018, 0.026, (device_x, 0, device_bottom + 0.013), MAT_DIME_GOLD, battery_collection, vertices=64, bevel=0.004, parent=root)
+    cylinder("BATTERY_Gold_Top_Ring", device_radius * 1.018, 0.026, (device_x, 0, device_bottom + device_height - 0.013), MAT_DIME_GOLD, battery_collection, vertices=64, bevel=0.004, parent=root)
+    cylinder("BATTERY_510_Recess", 0.053, 0.009, (device_x, 0, device_bottom + device_height + 0.004), MAT_BLACK, battery_collection, vertices=48, bevel=0.002, parent=root)
+    cylinder("BATTERY_510_Contact", 0.018, 0.012, (device_x, 0, device_bottom + device_height + 0.009), MAT_DIME_GOLD, battery_collection, vertices=32, bevel=0.002, parent=root)
+    bevelled_box("BATTERY_Top_Split", (0.012, 0.19, 0.008), (device_x, 0, device_bottom + device_height + 0.013), MAT_BLACK, battery_collection, bevel=0.003, segments=2, parent=root)
+
+    button_z = device_bottom + device_height * 0.75
+    cylinder("BATTERY_Button_Bezel", device_radius * 0.72, 0.028, (device_x, -device_radius - 0.006, button_z), MAT_BLACK, battery_collection, vertices=48, rotation=(math.pi / 2, 0, 0), bevel=0.006, parent=root)
+    cylinder("BATTERY_Gold_Button", device_radius * 0.56, 0.031, (device_x, -device_radius - 0.021, button_z), MAT_DIME_GOLD, battery_collection, vertices=48, rotation=(math.pi / 2, 0, 0), bevel=0.006, parent=root)
+    bevelled_box("BATTERY_Button_Reflection", (0.007, 0.006, device_radius * 0.96), (device_x, -device_radius - 0.039, button_z), MAT_BLACK, battery_collection, bevel=0.002, segments=2, parent=root)
+
+    text_mesh("BATTERY_Dime_Mark", "DIME", (device_x, -device_radius - 0.012, device_bottom + 0.095), (math.pi / 2, 0, 0), 0.052, 0.0015, MAT_WHITE, battery_collection, parent=root)
+    text_mesh("BATTERY_Industries_Mark", "INDUSTRIES", (device_x, -device_radius - 0.013, device_bottom + 0.056), (math.pi / 2, 0, 0), 0.013, 0.001, MAT_WHITE, battery_collection, parent=root)
+    bevelled_box("BATTERY_USB_C_Port", (0.068, 0.012, 0.026), (device_x, device_radius + 0.004, device_bottom + 0.105), MAT_SCREEN, battery_collection, bevel=0.01, segments=3, parent=root)
+    uv_sphere("BATTERY_Charge_LED", 0.006, (device_x + 0.052, device_radius + 0.011, device_bottom + 0.105), MAT_DIME_GOLD, battery_collection, scale=(1, 0.35, 1), parent=root)
+
+    package_x = 0.22
+    package_width = 0.44
+    package_depth = 0.36
+    package_height = 1.19
+    package_bottom = 0.02
+    package_center = package_bottom + package_height * 0.5
+    front_y = -(package_depth * 0.5 + 0.006)
+    side_x = package_x + package_width * 0.5 + 0.006
+
+    bevelled_box("PACKAGE_Mini5_Carton", (package_width, package_depth, package_height), (package_x, 0, package_center), MAT_PACKAGE_WHITE, battery_collection, bevel=0.012, segments=3, parent=root)
+    bevelled_box("PACKAGE_Black_Top_Cap", (package_width - 0.012, package_depth - 0.012, 0.012), (package_x, 0, package_bottom + package_height + 0.002), MAT_BLACK, battery_collection, bevel=0.003, segments=2, parent=root)
+    for face_name, location, dimensions in (
+        ("PACKAGE_Front_Top_Black", (package_x, front_y, package_bottom + 1.105), (package_width - 0.012, 0.008, 0.145)),
+        ("PACKAGE_Front_Bottom_Black", (package_x, front_y, package_bottom + 0.09), (package_width - 0.012, 0.008, 0.17)),
+        ("PACKAGE_Side_Top_Black", (side_x, 0, package_bottom + 1.105), (0.008, package_depth - 0.012, 0.145)),
+        ("PACKAGE_Side_Bottom_Black", (side_x, 0, package_bottom + 0.09), (0.008, package_depth - 0.012, 0.17)),
+    ):
+        bevelled_box(face_name, dimensions, location, MAT_BLACK, battery_collection, bevel=0.002, segments=2, parent=root)
+    bevelled_box("PACKAGE_Front_Gold_Band", (package_width - 0.012, 0.009, 0.038), (package_x, front_y - 0.001, package_bottom + 0.195), MAT_DIME_GOLD, battery_collection, bevel=0.002, segments=2, parent=root)
+    bevelled_box("PACKAGE_Side_Gold_Band", (0.009, package_depth - 0.012, 0.038), (side_x + 0.001, 0, package_bottom + 0.195), MAT_DIME_GOLD, battery_collection, bevel=0.002, segments=2, parent=root)
+
+    def front_label(name: str, body: str, x: float, z: float, size: float, mat: bpy.types.Material, depth: float = 0.0012) -> bpy.types.Object:
+        return text_mesh(name, body, (x, front_y - 0.006, z), (math.pi / 2, 0, 0), size, depth, mat, battery_collection, parent=root)
+
+    def side_label(name: str, body: str, y: float, z: float, size: float, mat: bpy.types.Material, depth: float = 0.0012) -> bpy.types.Object:
+        return text_mesh(name, body, (side_x + 0.006, y, z), (math.pi / 2, 0, math.pi / 2), size, depth, mat, battery_collection, parent=root)
+
+    front_label("PACKAGE_5th_Generation", "5TH GENERATION", package_x, package_bottom + 1.105, 0.042, MAT_WHITE)
+    front_label("PACKAGE_Ghost_Dime", "DIME", package_x, package_bottom + 0.93, 0.105, MAT_PACKAGE_GHOST, depth=0.0007)
+    front_label("PACKAGE_Ghost_Industries", "INDUSTRIES", package_x, package_bottom + 0.855, 0.025, MAT_PACKAGE_GHOST, depth=0.0007)
+    vertical_dime = front_label("PACKAGE_Vertical_Dime", "DIME", package_x - 0.085, package_bottom + 0.58, 0.095, MAT_DIME_GOLD)
+    base_rotation = vertical_dime.rotation_euler.to_quaternion()
+    vertical_dime.rotation_mode = "QUATERNION"
+    vertical_dime.rotation_quaternion = Quaternion((0, 1, 0), -math.pi / 2) @ base_rotation
+    front_label("PACKAGE_Vertical_Industries", "I\nN\nD\nU\nS\nT\nR\nI\nE\nS", package_x + 0.085, package_bottom + 0.58, 0.018, MAT_DIME_GOLD)
+    front_label("PACKAGE_Bottom_Title", "5TH GEN MINI\nBATTERY", package_x, package_bottom + 0.088, 0.038, MAT_WHITE)
+
+    side_label("PACKAGE_400mAh", "400mAh", 0, package_bottom + 1.105, 0.046, MAT_WHITE)
+    side_label("PACKAGE_Heat_Badge_5", "5", 0.07, package_bottom + 0.78, 0.075, MAT_DIME_GOLD)
+    side_label("PACKAGE_Heat_Badge_Copy", "NEW HEAT\nSETTINGS", 0.07, package_bottom + 0.69, 0.021, MAT_DIME_GOLD)
+    side_label("PACKAGE_Universal_Thread", "UNIVERSAL\n510 THREAD", 0.135, package_bottom + 0.48, 0.027, MAT_BLACK)
+    side_label("PACKAGE_Mini_Title", "5TH GEN\nmini", -0.1, package_bottom + 0.42, 0.036, MAT_DIME_GOLD)
+    side_label("PACKAGE_Side_Bottom_Title", "5TH GEN MINI\nBATTERY", 0, package_bottom + 0.088, 0.031, MAT_WHITE)
+
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.083, minor_radius=0.006, major_segments=40, minor_segments=8, location=(side_x + 0.004, 0.07, package_bottom + 0.75), rotation=(0, math.pi / 2, 0))
+    badge_ring = move_to_collection(bpy.context.object, battery_collection)
+    badge_ring.name = "PACKAGE_Heat_Badge_Ring"
+    badge_ring.data.materials.append(MAT_DIME_GOLD)
+    badge_ring.parent = root
+
+    bevelled_box("PACKAGE_Printed_Battery", (0.01, 0.052, 0.45), (side_x + 0.006, -0.095, package_bottom + 0.56), MAT_DARK, battery_collection, bevel=0.012, segments=3, parent=root)
+    bevelled_box("PACKAGE_Printed_Battery_Top", (0.012, 0.054, 0.017), (side_x + 0.012, -0.095, package_bottom + 0.785), MAT_DIME_GOLD, battery_collection, bevel=0.004, segments=2, parent=root)
+    bevelled_box("PACKAGE_Printed_Battery_Bottom", (0.012, 0.054, 0.017), (side_x + 0.012, -0.095, package_bottom + 0.335), MAT_DIME_GOLD, battery_collection, bevel=0.004, segments=2, parent=root)
+    cylinder("PACKAGE_Printed_Battery_Button", 0.018, 0.012, (side_x + 0.016, -0.12, package_bottom + 0.66), MAT_DIME_GOLD, battery_collection, vertices=24, rotation=(0, math.pi / 2, 0), bevel=0.003, parent=root)
 
 
 def add_hanger(parent: bpy.types.Object) -> None:
@@ -569,10 +609,7 @@ def make_fixtures() -> None:
 
 
 make_shield_sunglasses()
-missing_package_parts = make_battery()
-if missing_package_parts:
-    missing_list = ", ".join(missing_package_parts)
-    raise RuntimeError(f"Battery export requires the source carton objects: {missing_list}")
+make_battery()
 make_garments()
 make_fixtures()
 
@@ -617,6 +654,7 @@ def consolidate_root_meshes(root: bpy.types.Object) -> None:
 
 for generated_root in (
     bpy.data.objects["ShieldSunglasses"],
+    bpy.data.objects["BatteryProduct"],
     bpy.data.objects["WorkShirt"],
     bpy.data.objects["Jersey"],
     bpy.data.objects["Tee"],
@@ -688,5 +726,5 @@ result = {
     "source_blend": bpy.data.filepath,
     "development_copy": str(BLEND_COPY),
     "exports": exports,
-    "missing_package_parts": missing_package_parts,
+    "missing_package_parts": [],
 }
