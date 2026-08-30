@@ -1238,7 +1238,7 @@ export default function Home() {
         </Canvas>
       </section>
 
-      {!started && <div className="intro-card"><p className="eyebrow">DIME INDUSTRIES PRESENTS</p><h1>Walk into<br />the higher side.</h1><p className="lede">Explore like Street View: drag to turn, click the floor or use W A S D to move, then use Q / E to lower or elevate your view.</p><button className="enter" onClick={() => navigate("new")}>ENTER STORE <ArrowRight size={17} /></button></div>}
+      {!started && <div className="intro-card"><button className="enter" onClick={() => navigate("new")}>ENTER STORE <ArrowRight size={17} /></button></div>}
 
       {started && !selected && <>
         <div className="view-ui"><div><p>NOW VIEWING</p><strong>{locationLabel}</strong></div><div className="view-controls"><button onClick={() => zoom(0.15)} aria-label="Zoom in"><ZoomIn size={16} /></button><button onClick={() => zoom(-0.15)} aria-label="Zoom out"><ZoomOut size={16} /></button></div></div>
