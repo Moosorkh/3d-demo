@@ -118,6 +118,36 @@ class ModelBoundary extends Component<{ children: ReactNode; fallback: ReactNode
   render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
+function ProductHitArea({ size, position = [0, 0, 0], onHoverChange, onSelect }: {
+  size: [number, number, number];
+  position?: [number, number, number];
+  onHoverChange: (hovered: boolean) => void;
+  onSelect: () => void;
+}) {
+  const keepHovered = (event: ThreeEvent<PointerEvent>) => {
+    event.stopPropagation();
+    onHoverChange(true);
+  };
+
+  const releaseHover = (event: ThreeEvent<PointerEvent>) => {
+    event.stopPropagation();
+    onHoverChange(false);
+  };
+
+  return (
+    <mesh
+      position={position}
+      onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(); }}
+      onPointerOver={keepHovered}
+      onPointerMove={keepHovered}
+      onPointerOut={releaseHover}
+    >
+      <boxGeometry args={size} />
+      <meshBasicMaterial transparent opacity={0} colorWrite={false} depthWrite={false} side={THREE.DoubleSide} />
+    </mesh>
+  );
+}
+
 type FixtureName = "ConcreteCounter" | "ApparelRail" | "EyewearPedestal" | "MerchTable";
 
 function cloneNamedModel(scene: THREE.Group, name: string) {
@@ -347,17 +377,13 @@ function ProductFrame({ product, position, rotation = [0, 0, 0], size = [1.87, 2
 
   return (
     <group position={position} rotation={rotation}>
+      <ProductHitArea size={[size[0] + 0.22, size[1] + 0.22, 0.4]} position={[0, 0, 0.08]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <group ref={group}>
         <mesh position={[0, 0, -0.055]} castShadow>
           <boxGeometry args={[size[0] + 0.16, size[1] + 0.17, 0.12]} />
           <meshStandardMaterial color={hovered ? "#d7ff3f" : "#171714"} roughness={0.48} />
         </mesh>
-        <mesh
-          position={[0, 0, 0.03]}
-          onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }}
-          onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
-          onPointerOut={() => setHovered(false)}
-        >
+        <mesh position={[0, 0, 0.03]}>
           <planeGeometry args={size} />
           <meshBasicMaterial map={texture} toneMapped={false} />
         </mesh>
@@ -462,24 +488,21 @@ function Garment({ product, color, accent, position, phase, kind, onSelect }: {
     if (!garment.current) return;
     const hoverTilt = hovered ? Math.sin(state.clock.elapsedTime * 1.1 + phase) * 0.008 : 0;
     garment.current.rotation.x = THREE.MathUtils.damp(garment.current.rotation.x, hoverTilt, 8, delta);
-    garment.current.position.x = THREE.MathUtils.damp(garment.current.position.x, hovered ? position[0] + 0.12 : position[0], 8, delta);
+    garment.current.position.x = THREE.MathUtils.damp(garment.current.position.x, hovered ? 0.12 : 0, 8, delta);
     const scale = THREE.MathUtils.damp(garment.current.scale.x, hovered ? 1.045 : 1, 9, delta);
     garment.current.scale.setScalar(scale);
   });
   return (
-    <group
-      ref={garment}
-      position={position}
-      onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }}
-      onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
-      onPointerOut={() => setHovered(false)}
-    >
-      <ModelBoundary fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
-        <Suspense fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
-          <group scale={[1, 0.9, 0.72]}><DetailedGarment kind={kind} color={color} accent={accent} /></group>
-        </Suspense>
-      </ModelBoundary>
-      {hovered && <Html position={[0.38, 0.56, 0]} center distanceFactor={6.8} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>DETAIL 3D COLORWAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
+    <group position={position}>
+      <ProductHitArea size={[0.52, 1.1, 0.72]} position={[0.06, 0, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
+      <group ref={garment}>
+        <ModelBoundary fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
+          <Suspense fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
+            <group scale={[1, 0.9, 0.72]}><DetailedGarment kind={kind} color={color} accent={accent} /></group>
+          </Suspense>
+        </ModelBoundary>
+        {hovered && <Html position={[0.38, 0.56, 0]} center distanceFactor={6.8} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>DETAIL 3D COLORWAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
+      </group>
     </group>
   );
 }
@@ -529,7 +552,8 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
     }
   });
   return (
-    <group position={position} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+    <group position={position}>
+      <ProductHitArea size={[1.7, 0.72, 1.08]} position={[0, displayHeight + 0.03, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <ModelBoundary fallback={<mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.72, 0.84, 1.24, 40]} /><meshStandardMaterial color="#bdb8ae" roughness={0.62} /></mesh>}>
         <Suspense fallback={<mesh position={[0, 0.62, 0]} castShadow><cylinderGeometry args={[0.72, 0.84, 1.24, 40]} /><meshStandardMaterial color="#bdb8ae" roughness={0.62} /></mesh>}>
           <BlenderFixture name="EyewearPedestal" />
@@ -592,7 +616,8 @@ function AviatorDisplay({ product, position, onSelect }: { product: Product; pos
     model.current.position.y = 1.55 + Math.sin(state.clock.elapsedTime * 1.15) * 0.045 + (hovered ? 0.1 : 0);
   });
   return (
-    <group position={position} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+    <group position={position}>
+      <ProductHitArea size={[1.5, 0.72, 0.9]} position={[0, 1.58, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <RoundedBox args={[1.55, 0.72, 1.05]} radius={0.08} smoothness={4} position={[0, 0.36, 0]} castShadow><meshStandardMaterial color="#242522" metalness={0.42} roughness={0.34} /></RoundedBox>
       <mesh position={[0, 0.75, 0]}><boxGeometry args={[1.38, 0.05, 0.88]} /><meshStandardMaterial color="#d7ff3f" emissive="#a7d12d" emissiveIntensity={0.45} /></mesh>
       <group ref={model} position={[0, 1.55, 0]}>
@@ -644,12 +669,8 @@ function SnapbackDisplay({ product, position, onSelect }: { product: Product; po
     model.current.position.y = THREE.MathUtils.damp(model.current.position.y, hovered ? 0.3 : 0.23, 8, delta);
   });
   return (
-    <group
-      position={position}
-      onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }}
-      onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }}
-      onPointerOut={() => setHovered(false)}
-    >
+    <group position={position}>
+      <ProductHitArea size={[1.06, 0.72, 1.24]} position={[0, 0.3, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <RoundedBox args={[0.82, 0.09, 1.22]} radius={0.035} smoothness={3} castShadow><meshStandardMaterial color="#242622" metalness={0.5} roughness={0.34} /></RoundedBox>
       <mesh position={[-0.4, 0.015, 0]}><boxGeometry args={[0.025, 0.035, 1.12]} /><meshStandardMaterial color="#d7ff3f" emissive="#a7ce32" emissiveIntensity={0.48} /></mesh>
       <group ref={model} position={[0, 0.23, 0]}>
@@ -705,7 +726,8 @@ function DuffleDisplay({ product, position, onSelect }: { product: Product; posi
     model.current.position.y = THREE.MathUtils.damp(model.current.position.y, hovered ? 0.12 : 0, 7, delta);
   });
   return (
-    <group position={position} rotation={[0, -Math.PI / 2, 0]} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+    <group position={position} rotation={[0, -Math.PI / 2, 0]}>
+      <ProductHitArea size={[1.68, 0.86, 0.84]} position={[0, 0.04, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <RoundedBox args={[1.65, 0.11, 0.9]} radius={0.035} smoothness={3} position={[0, -0.5, 0]} castShadow><meshStandardMaterial color="#1d1f1d" metalness={0.6} roughness={0.3} /></RoundedBox>
       <mesh position={[0, -0.58, 0]}><boxGeometry args={[1.82, 0.035, 1.02]} /><meshStandardMaterial color="#d7ff3f" emissive="#afdb33" emissiveIntensity={0.36} /></mesh>
       <group ref={model}>
@@ -743,7 +765,8 @@ function BatteryLab({ product, onSelect }: { product: Product; onSelect: (produc
     device.current.position.y = THREE.MathUtils.damp(device.current.position.y, hovered ? 1.22 : 1.17, 7, delta);
   });
   return (
-    <group position={[4.72, 0, -6.5]} onClick={(event) => { event.stopPropagation(); if (event.delta < 5) onSelect(product); }} onPointerOver={(event) => { event.stopPropagation(); setHovered(true); }} onPointerOut={() => setHovered(false)}>
+    <group position={[4.72, 0, -6.5]}>
+      <ProductHitArea size={[1.58, 1.48, 0.92]} position={[0, 1.45, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <RoundedBox args={[1.86, 0.94, 1.05]} radius={0.07} smoothness={4} position={[0, 0.48, 0]} castShadow><meshPhysicalMaterial color="#c7c2b9" roughness={0.3} metalness={0.12} /></RoundedBox>
       <RoundedBox args={[1.66, 1.38, 0.9]} radius={0.055} smoothness={4} position={[0, 1.58, 0]}><meshPhysicalMaterial color="#d9e1de" transparent opacity={0.11} roughness={0.025} transmission={0.92} thickness={0.018} depthWrite={false} /></RoundedBox>
       <group ref={device} position={[0, 1.17, 0]} rotation={[0, -0.6, 0]}>
@@ -1106,7 +1129,7 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
         truckSpeed={1.25}
         dollySpeed={0.9}
         boundaryFriction={0.18}
-        mouseButtons={{ left: CameraControlsImpl.ACTION.ROTATE, middle: CameraControlsImpl.ACTION.ZOOM, right: CameraControlsImpl.ACTION.TRUCK, wheel: CameraControlsImpl.ACTION.ZOOM }}
+        mouseButtons={{ left: CameraControlsImpl.ACTION.ROTATE, middle: CameraControlsImpl.ACTION.ZOOM, right: CameraControlsImpl.ACTION.TRUCK, wheel: CameraControlsImpl.ACTION.NONE }}
         touches={{ one: CameraControlsImpl.ACTION.TOUCH_ROTATE, two: CameraControlsImpl.ACTION.TOUCH_ZOOM_TRUCK, three: CameraControlsImpl.ACTION.TOUCH_TRUCK }}
         onControlStart={handleControlStart}
         onControl={handleControl}
@@ -1241,6 +1264,7 @@ function StoreMap({ view, navigate }: { view: ViewName; navigate: (view: ViewNam
 
 export default function Home() {
   const controlsRef = useRef<CameraControlsImpl>(null);
+  const sceneWrapRef = useRef<HTMLElement | null>(null);
   const [started, setStarted] = useState(false);
   const [view, setView] = useState<ViewName>("overview");
   const [navRequest, setNavRequest] = useState(0);
@@ -1279,9 +1303,33 @@ export default function Home() {
     controls.setLookAt(position.x, position.y, position.z, nextTarget.x, nextTarget.y, nextTarget.z, false);
     setLocationLabel("FREE EXPLORE");
   }, []);
+  const moveCameraAlongView = useCallback((distance: number) => {
+    const controls = controlsRef.current;
+    if (!controls) return;
+
+    const position = controls.getPosition(new THREE.Vector3(), true);
+    const target = controls.getTarget(new THREE.Vector3(), true);
+    const viewDirection = target.clone().sub(position);
+    if (viewDirection.lengthSq() < 0.0001) viewDirection.set(0, 0, -1);
+    const forward = viewDirection.clone().setY(0);
+    if (forward.lengthSq() < 0.0001) forward.set(0, 0, -1);
+    forward.normalize();
+
+    const safeDelta = clampCameraTranslation(forward.multiplyScalar(distance), position);
+    if (safeDelta.lengthSq() < 0.000001) return;
+    const nextPosition = position.clone().add(safeDelta);
+    const nextTarget = target.clone().add(safeDelta);
+    controls.setLookAt(nextPosition.x, nextPosition.y, nextPosition.z, nextTarget.x, nextTarget.y, nextTarget.z, true);
+    setLocationLabel("FREE EXPLORE");
+  }, []);
   const moveCamera = useCallback((direction: CameraMoveDirection) => {
     const controls = controlsRef.current;
     if (!controls) return;
+
+    if (direction === "forward" || direction === "back") {
+      moveCameraAlongView(direction === "forward" ? 0.42 : -0.42);
+      return;
+    }
 
     const position = controls.getPosition(new THREE.Vector3(), true);
     const target = controls.getTarget(new THREE.Vector3(), true);
@@ -1297,8 +1345,6 @@ export default function Home() {
     const travelStep = 0.42;
     const heightStep = 0.34;
 
-    if (direction === "forward") delta.copy(forward).multiplyScalar(travelStep);
-    if (direction === "back") delta.copy(forward).multiplyScalar(-travelStep);
     if (direction === "left") delta.copy(right).multiplyScalar(-travelStep);
     if (direction === "right") delta.copy(right).multiplyScalar(travelStep);
     if (direction === "up") delta.set(0, heightStep, 0);
@@ -1310,7 +1356,36 @@ export default function Home() {
     const nextTarget = nextPosition.clone().addScaledVector(viewDirection, lookDistance);
     controls.setLookAt(nextPosition.x, nextPosition.y, nextPosition.z, nextTarget.x, nextTarget.y, nextTarget.z, true);
     setLocationLabel("FREE EXPLORE");
-  }, []);
+  }, [moveCameraAlongView]);
+  useEffect(() => {
+    const scene = sceneWrapRef.current;
+    if (!scene) return;
+
+    const handleWheel = (event: WheelEvent) => {
+      if (!started || selected) return;
+      event.preventDefault();
+      setHelpOpen(false);
+
+      const controls = controlsRef.current;
+      if (!controls) return;
+      if (event.ctrlKey) {
+        const pinchZoom = clamp(-event.deltaY * 0.006, -0.18, 0.18);
+        controls.zoomTo(clamp(controls.camera.zoom + pinchZoom, 0.75, 1.5), true);
+        return;
+      }
+
+      const pixels = event.deltaMode === WheelEvent.DOM_DELTA_LINE
+        ? event.deltaY * 16
+        : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+          ? event.deltaY * scene.clientHeight
+          : event.deltaY;
+      const distance = clamp(-pixels * 0.005, -0.75, 0.75);
+      if (Math.abs(distance) > 0.001) moveCameraAlongView(distance);
+    };
+
+    scene.addEventListener("wheel", handleWheel, { passive: false });
+    return () => scene.removeEventListener("wheel", handleWheel);
+  }, [moveCameraAlongView, selected, started]);
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (!started || selected || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -1350,7 +1425,7 @@ export default function Home() {
         <button onClick={() => navigate("batteries")} className={view === "batteries" ? "active" : ""}>04 <span>BATTERIES</span></button>
       </nav>
 
-      <section className="scene-wrap" aria-label="Interactive 3D Dime store">
+      <section ref={sceneWrapRef} className="scene-wrap" aria-label="Interactive 3D Dime store">
         <Canvas shadows camera={{ position: [9.6, 5.4, 11.2], fov: 42 }} dpr={[1, 1.75]} gl={{ antialias: true, powerPreference: "high-performance" }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.08; }}>
           <Suspense fallback={null}><Store view={view} navRequest={navRequest} controlsRef={controlsRef} onSelect={setSelected} onTravel={() => { setStarted(true); setLocationLabel("FREE EXPLORE"); }} onInteract={() => setHelpOpen(false)} /></Suspense>
         </Canvas>
@@ -1359,13 +1434,13 @@ export default function Home() {
       {!started && <div className="intro-card"><button className="enter" onClick={() => navigate("new")}>ENTER STORE <ArrowRight size={17} /></button></div>}
 
       {started && !selected && <>
-        <div className="view-ui"><div><p>NOW VIEWING</p><strong>{locationLabel}</strong></div><div className="view-controls"><button onClick={() => zoom(0.15)} aria-label="Zoom in"><ZoomIn size={16} /></button><button onClick={() => zoom(-0.15)} aria-label="Zoom out"><ZoomOut size={16} /></button></div></div>
+        <div className="view-ui"><div><p>NOW VIEWING</p><strong>{locationLabel}</strong></div><div className="view-controls" aria-label="Optical zoom controls"><button type="button" onClick={() => zoom(0.15)} aria-label="Zoom in" title="Zoom in"><ZoomIn size={16} /></button><button type="button" onClick={() => zoom(-0.15)} aria-label="Zoom out" title="Zoom out"><ZoomOut size={16} /></button></div></div>
         <MovementControls onMove={moveCamera} onTurn={turn} />
         <div className="product-rail" aria-label="Products in this area">{railProducts.map((product) => <button key={product.id} onClick={() => setSelected(product)} className={product.category === "EYEWEAR" ? "eyewear-product" : ""}><img src={product.image} alt="" /><span>{product.name}</span></button>)}</div>
         <StoreMap view={view} navigate={navigate} />
       </>}
 
-      {started && helpOpen && !selected && <div className="controls-coach"><button onClick={() => setHelpOpen(false)} aria-label="Dismiss navigation help"><X size={13} /></button><p>FULL STORE CONTROLS</p><div><span><Rotate3D size={15} /><b>DRAG</b><small>turn around</small></span><span><LocateFixed size={15} /><b>CLICK FLOOR</b><small>move there</small></span><span><Move3D size={15} /><b>W A S D</b><small>move freely</small></span><span><ArrowUp size={15} /><b>Q / E</b><small>down / up</small></span><span><ZoomIn size={15} /><b>SCROLL / PINCH</b><small>zoom</small></span><span><MousePointer2 size={15} /><b>RIGHT DRAG</b><small>side-step</small></span></div><p className="asset-credit">3D aviator eyewear adapted from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos" target="_blank" rel="noreferrer">Sunglasses Khronos</a> by Darmstadt Graphics Group / Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. <a href="https://poly.pizza/m/8HBhazMls_z" target="_blank" rel="noreferrer">Folded T-shirts</a> by sirkitree, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.</p></div>}
+      {started && helpOpen && !selected && <div className="controls-coach"><button onClick={() => setHelpOpen(false)} aria-label="Dismiss navigation help"><X size={13} /></button><p>FULL STORE CONTROLS</p><div><span><Rotate3D size={15} /><b>DRAG</b><small>turn around</small></span><span><LocateFixed size={15} /><b>CLICK FLOOR</b><small>move there</small></span><span><Move3D size={15} /><b>W A S D</b><small>move freely</small></span><span><ArrowUp size={15} /><b>Q / E</b><small>down / up</small></span><span><Move3D size={15} /><b>SCROLL</b><small>forward / back</small></span><span><MousePointer2 size={15} /><b>RIGHT DRAG</b><small>side-step</small></span></div><p className="asset-credit">3D aviator eyewear adapted from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/SunglassesKhronos" target="_blank" rel="noreferrer">Sunglasses Khronos</a> by Darmstadt Graphics Group / Eric Chadwick, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. <a href="https://poly.pizza/m/8HBhazMls_z" target="_blank" rel="noreferrer">Folded T-shirts</a> by sirkitree, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noreferrer">CC BY 3.0</a>.</p></div>}
       <button className="info-button" onClick={() => setHelpOpen(!helpOpen)} aria-label="Navigation help"><Info size={16} /></button>
       {selected && <ProductPanel product={selected} onClose={() => setSelected(null)} onAdd={addToBag} onNext={() => cycleProduct(1)} onPrevious={() => cycleProduct(-1)} />}
       <div className={`toast ${added ? "show" : ""}`}><Check size={15} /> ADDED TO YOUR BAG</div>
