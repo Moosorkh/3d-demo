@@ -150,10 +150,13 @@ function BlenderFixture({ name }: { name: FixtureName }) {
 
 function DetailedShieldSunglasses({ productId, lensColor }: { productId: Product["id"]; lensColor: string }) {
   const isAquamarine = productId === "aquamarine";
+  const isRuby = productId === "glasses";
   const modelUrl = isAquamarine
     ? "/models/dime-aquamarine-shield-sunglasses.glb?v=aquamarine-v3"
-    : "/models/dime-shield-sunglasses.glb";
-  const rootName = isAquamarine ? "AquamarineShieldSunglasses" : "ShieldSunglasses";
+    : isRuby
+      ? "/models/dime-ruby-shield-sunglasses.glb?v=ruby-v2"
+      : "/models/dime-shield-sunglasses.glb";
+  const rootName = isAquamarine ? "AquamarineShieldSunglasses" : isRuby ? "RubyShieldSunglasses" : "ShieldSunglasses";
   const { scene } = useGLTF(modelUrl);
   const model = useMemo(() => {
     const copy = cloneNamedModel(scene, rootName);
@@ -161,6 +164,27 @@ function DetailedShieldSunglasses({ productId, lensColor }: { productId: Product
       if (!(object instanceof THREE.Mesh)) return;
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
       const materials = sourceMaterials.map((source) => {
+        if (isRuby && source.name === "FRAME_RUBY_GRADIENT") {
+          return new THREE.MeshPhysicalMaterial({
+            name: source.name,
+            color: "#ffffff",
+            vertexColors: true,
+            metalness: 0.04,
+            roughness: 0.2,
+            clearcoat: 0.9,
+            clearcoatRoughness: 0.03,
+          });
+        }
+        if (isRuby && source.name === "RUBY_Dime_Gold_Temple_Mark") {
+          return new THREE.MeshStandardMaterial({
+            name: source.name,
+            color: "#f0b94b",
+            emissive: "#3b1b00",
+            emissiveIntensity: 0.08,
+            metalness: 0.82,
+            roughness: 0.24,
+          });
+        }
         if (!source.name.includes("LENS")) {
           const next = source.clone();
           if (isAquamarine && next instanceof THREE.MeshPhysicalMaterial && (next.transparent || next.transmission > 0)) {
@@ -218,6 +242,25 @@ function DetailedShieldSunglasses({ productId, lensColor }: { productId: Product
             depthWrite: false,
           });
         }
+        if (isRuby && source.name === "LENS_RUBY_MIRROR") {
+          object.renderOrder = 3;
+          return new THREE.MeshPhysicalMaterial({
+            name: source.name,
+            color: "#ffffff",
+            vertexColors: true,
+            metalness: 0.16,
+            roughness: 0.035,
+            transmission: 0.08,
+            thickness: 0.014,
+            ior: 1.5,
+            transparent: true,
+            opacity: 0.96,
+            clearcoat: 1,
+            clearcoatRoughness: 0.025,
+            side: THREE.FrontSide,
+            depthWrite: false,
+          });
+        }
         return new THREE.MeshPhysicalMaterial({
           name: source.name,
           color: lensColor,
@@ -238,7 +281,7 @@ function DetailedShieldSunglasses({ productId, lensColor }: { productId: Product
       object.receiveShadow = object.castShadow;
     });
     return copy;
-  }, [isAquamarine, lensColor, rootName, scene]);
+  }, [isAquamarine, isRuby, lensColor, rootName, scene]);
   return <primitive object={model} dispose={null} />;
 }
 
@@ -460,7 +503,8 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
   const glasses = useRef<THREE.Group>(null);
   const pulse = useRef<THREE.Mesh>(null);
   const isAquamarine = product.id === "aquamarine";
-  const displayHeight = isAquamarine ? 1.64 : 1.48;
+  const isRuby = product.id === "glasses";
+  const displayHeight = isAquamarine ? 1.64 : isRuby ? 1.65 : 1.48;
   const [hovered, setHovered] = useState(false);
   useCursor(hovered);
   useFrame((state, delta) => {
@@ -469,6 +513,10 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
         const presentationYaw = -0.87 + Math.sin(state.clock.elapsedTime * 0.42) * (hovered ? 0.085 : 0.045);
         glasses.current.rotation.y = THREE.MathUtils.damp(glasses.current.rotation.y, presentationYaw, hovered ? 6 : 3.5, delta);
         glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 0.8) * 0.006 + (hovered ? 0.065 : 0);
+      } else if (isRuby) {
+        const presentationYaw = -0.67 + Math.sin(state.clock.elapsedTime * 0.4) * (hovered ? 0.08 : 0.045);
+        glasses.current.rotation.y = THREE.MathUtils.damp(glasses.current.rotation.y, presentationYaw, hovered ? 6 : 3.5, delta);
+        glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 0.78) * 0.006 + (hovered ? 0.065 : 0);
       } else {
         glasses.current.rotation.y += delta * (hovered ? 0.72 : 0.22);
         glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 1.25) * 0.045 + (hovered ? 0.11 : 0);
@@ -477,7 +525,7 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
     if (pulse.current) {
       const scale = 1 + ((state.clock.elapsedTime * 0.65) % 1) * 0.75;
       pulse.current.scale.setScalar(scale);
-      (pulse.current.material as THREE.MeshBasicMaterial).opacity = (isAquamarine ? 0.16 : 0.42) * (2 - scale);
+      (pulse.current.material as THREE.MeshBasicMaterial).opacity = (isAquamarine ? 0.16 : isRuby ? 0.18 : 0.42) * (2 - scale);
     }
   });
   return (
@@ -487,7 +535,7 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
           <BlenderFixture name="EyewearPedestal" />
         </Suspense>
       </ModelBoundary>
-      <mesh ref={pulse} position={[0, 1.29, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.42, 0.47, 48]} /><meshBasicMaterial color={lensColor} transparent opacity={isAquamarine ? 0.14 : 0.35} depthWrite={false} /></mesh>
+      <mesh ref={pulse} position={[0, 1.29, 0]} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.42, 0.47, 48]} /><meshBasicMaterial color={lensColor} transparent opacity={isAquamarine ? 0.14 : isRuby ? 0.16 : 0.35} depthWrite={false} /></mesh>
       <group ref={glasses} position={[0, displayHeight, 0]}>
         <ModelBoundary fallback={<RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow><meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} /></RoundedBox>}>
           <Suspense fallback={<RoundedBox args={[1.15, 0.43, 0.09]} radius={0.16} smoothness={5} castShadow><meshPhysicalMaterial color={lensColor} metalness={0.28} roughness={0.08} transmission={0.18} transparent opacity={0.86} clearcoat={1} /></RoundedBox>}>
@@ -495,8 +543,8 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
           </Suspense>
         </ModelBoundary>
       </group>
-      {hovered && <Html position={[0, 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
-      <spotLight position={[0, 3.2, 1]} target-position={[0, isAquamarine ? displayHeight : 1.2, 0]} color={isAquamarine ? "#eef8ff" : lensColor} intensity={isAquamarine ? 1.05 : 3.4} angle={0.34} penumbra={0.8} distance={5} />
+      {hovered && <Html position={[0, isRuby ? 2.1 : 2.03, 0]} center distanceFactor={7} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>TRY THE</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
+      <spotLight position={[0, 3.2, 1]} target-position={[0, isAquamarine || isRuby ? displayHeight : 1.2, 0]} color={isAquamarine ? "#eef8ff" : isRuby ? "#fff1e7" : lensColor} intensity={isAquamarine ? 1.05 : isRuby ? 1.25 : 3.4} angle={0.34} penumbra={0.8} distance={5} />
     </group>
   );
 }

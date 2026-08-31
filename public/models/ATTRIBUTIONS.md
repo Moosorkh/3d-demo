@@ -5,9 +5,10 @@
 The shield sunglasses, battery device, garment silhouettes, counter, apparel
 rail, eyewear pedestal, and central merchandise table are original project
 assets. The Aquamarine Shield is generated from
-`blender/build_aquamarine_shield.py`; the other assets are generated from
-`blender/build_dime_web_upgrade.py`. The Aquamarine Shield and Mini 5th Gen
-battery/carton were authored from Dime's official product reference images.
+`blender/build_aquamarine_shield.py`, the Ruby Shield is generated from
+`blender/build_ruby_shield.py`, and the remaining upgrade assets are generated
+from `blender/build_dime_web_upgrade.py`. Both Shield variants and the Mini 5th
+Gen battery/carton were authored from Dime's official product reference images.
 
 ## Aviator eyewear
 

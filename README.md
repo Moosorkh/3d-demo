@@ -4,6 +4,10 @@ A clean full-stack starter running on
 [vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
 Drizzle support.
 
+This repository contains the Dime virtual flagship storefront. Its merchandise
+includes dedicated Blender-authored Aquamarine and Ruby Shield Sunglasses; see
+`blender/README.md` for the reproducible asset pipeline.
+
 ## Prerequisites
 
 - Node.js `>=22.13.0`
