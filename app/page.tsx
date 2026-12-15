@@ -825,19 +825,23 @@ function ScannedFinish({ name }: { name: Finish }) {
   const [map, normalMap, roughnessMap] = useTexture(["diff", "nor_gl", "rough"].map(kind => `/environment/${name}_${kind}.jpg`));
   const wood = name === "wood_table_001";
   const floor = name === "concrete_floor_02";
-  useMemo(() => {
+  useEffect(() => {
     map.colorSpace = THREE.SRGBColorSpace;
     for (const texture of [map, normalMap, roughnessMap]) {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-      texture.repeat.set(wood ? 4 : floor ? 3 : 3.5, wood ? 1.5 : floor ? 6 : 1.75);
-      texture.rotation = wood ? Math.PI / 2 : 0;
+      texture.repeat.set(wood ? 5 : floor ? 3 : 3.5, wood ? 1.2 : floor ? 6 : 1.75);
       texture.anisotropy = 8;
       texture.needsUpdate = true;
     }
   }, [map, normalMap, roughnessMap, wood, floor]);
-  const strength = wood ? 0.42 : floor ? 0.24 : 0.32;
+  const strength = wood ? 0.28 : floor ? 0.12 : 0.32;
   return <meshStandardMaterial map={map} normalMap={normalMap} normalScale={[strength, strength]} roughnessMap={roughnessMap}
-    color={wood ? "#b77b56" : "#fff9ee"} roughness={wood ? 0.72 : floor ? 0.58 : 1} />;
+    onBeforeCompile={shader => {
+      if (floor) shader.fragmentShader = shader.fragmentShader.replace("#include <map_fragment>",
+        "#include <map_fragment>\n diffuseColor.rgb = mix(vec3(0.49,0.47,0.44), diffuseColor.rgb, 0.23);");
+    }}
+    customProgramCacheKey={() => name}
+    color={wood ? "#ffcd98" : "#fff9ee"} roughness={wood ? 0.88 : floor ? 0.66 : 1} />;
 }
 
 function FinishMaterial({ name, base }: { name: Finish; base: string }) {
