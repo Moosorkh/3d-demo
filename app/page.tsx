@@ -52,10 +52,10 @@ type Product = {
 type GarmentKind = "work" | "jersey" | "tee" | "hoodie";
 
 const PRODUCTS: Product[] = [
-  { id: "resin", name: "Resin Work Shirt", category: "NEW DROP", department: "new", price: 49.95, image: "/products/resin.jpg", color: "#d8c4a6", featured: true, description: "A lightweight utility button-up built to move from workbench to weekend." },
-  { id: "jersey", name: "Dime F.C. Jersey", category: "APPAREL", department: "apparel", price: 79.95, image: "/products/jersey.jpg", color: "#a7d4c2", featured: true, description: "Match-day energy, everyday cut. Breathable construction with Dime F.C. detailing." },
-  { id: "worldwide", name: "Worldwide Tee", category: "APPAREL", department: "apparel", price: 39.95, image: "/products/worldwide.jpg", color: "#a8b9d6", featured: true, description: "A heavyweight cotton tee with a relaxed fit and worldwide artwork." },
-  { id: "hoodie", name: "10 Of 10 Hoodie", category: "APPAREL", department: "apparel", price: 89.95, image: "/products/hoodie.jpg", color: "#d6a1aa", featured: true, description: "Premium brushed fleece with a roomy silhouette and tonal Dime finish." },
+  { id: "resin", name: "Resin Work Shirt", category: "NEW DROP", department: "apparel", price: 49.95, image: "/products/resin.jpg", color: "#222124", featured: true, description: "A lightweight utility button-up built to move from workbench to weekend." },
+  { id: "jersey", name: "Dime F.C. Jersey", category: "APPAREL", department: "apparel", price: 79.95, image: "/products/jersey.jpg", color: "#18181b", featured: true, description: "Match-day energy, everyday cut. Breathable construction with Dime F.C. detailing." },
+  { id: "worldwide", name: "Worldwide Tee", category: "APPAREL", department: "apparel", price: 39.95, image: "/products/worldwide.jpg", color: "#1c1b1a", featured: true, description: "A heavyweight cotton tee with a relaxed fit and worldwide artwork." },
+  { id: "hoodie", name: "10 Of 10 Hoodie", category: "APPAREL", department: "apparel", price: 89.95, image: "/products/hoodie.jpg", color: "#302e31", featured: true, description: "Premium brushed fleece with a roomy silhouette and tonal Dime finish." },
   { id: "glasses", name: "Ruby Shield Sunglasses", category: "EYEWEAR", department: "accessories", price: 29.95, image: "/products/glasses.jpg", color: "#e24650", description: "Reflective ruby shield lenses with UV protection and a lightweight wraparound frame." },
   { id: "aquamarine", name: "Aquamarine Shield Sunglasses", category: "EYEWEAR", department: "accessories", price: 29.95, image: "/products/aquamarine.jpg", color: "#3fb8d8", description: "A cool gradient-blue shield lens, UV protection, and an easy all-day fit." },
   { id: "blue-light-aviator", name: "Blue Light Aviator Glasses", category: "EYEWEAR", department: "accessories", price: 29.95, image: "/products/blue-light-aviator.webp", color: "#151817", description: "Limited-edition aviators with blue-light filtering lenses, a sculpted double bridge, and a protective hard case." },
@@ -67,7 +67,7 @@ const PRODUCTS: Product[] = [
 const VIEWS: Record<ViewName, { position: [number, number, number]; target: [number, number, number]; label: string }> = {
   overview: { position: [2.25, 2.62, 5.08], target: [-0.55, 2.2, -4.6], label: "STORE OVERVIEW" },
   new: { position: [0.25, 2.7, 4.7], target: [0, 2.15, -7.7], label: "THE NEW DROP" },
-  apparel: { position: [-2.6, 2.35, 0.2], target: [-5.35, 1.85, -4.5], label: "APPAREL WALL" },
+  apparel: { position: [-1.66, 2.27, -2.8], target: [-5.52, 2.14, -2.8], label: "APPAREL WALL" },
   accessories: { position: [1.15, 2.25, 0.3], target: [4.15, 1.3, -3.15], label: "EYEWEAR & ACCESSORIES" },
   batteries: { position: [1.3, 2.35, -2.1], target: [4.65, 1.55, -6.65], label: "BATTERY LAB" },
 };
@@ -321,39 +321,85 @@ function DetailedBatteryProduct() {
   return <primitive object={model} dispose={null} />;
 }
 
-const GARMENT_NODE_NAMES: Record<GarmentKind, string> = {
-  work: "WorkShirt",
-  jersey: "Jersey",
-  tee: "Tee",
-  hoodie: "Hoodie",
-};
+// Coordinates are normalized against Dime's square catalog photos.
+function Print({ kind, back }: { kind: GarmentKind; back: boolean }) {
+  const file = kind === "tee" ? (back ? "worldwide-back" : "worldwide-front") : kind === "jersey" ? "jersey-front" : kind;
+  const photo = useTexture("/products/" + file + ".jpg");
+  const print = useMemo(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 768;
+    canvas.height = 1024;
+    const ctx = canvas.getContext("2d")!;
+    const image = photo.image as HTMLImageElement;
+    const patch = (x:number,y:number,w:number,h:number,u:number,v:number,width:number,height:number) => {
+      ctx.drawImage(image, x*image.width,y*image.height,w*image.width,h*image.height,u*768,v*1024,width*768,height*1024);
+    };
+    if (kind === "jersey") {
+      patch(.15,.245,.18,.17,.1,.19,.19,.135);
+      patch(.61,.205,.218,.25,.65,.16,.225,.192);
+      patch(.14,.51,.706,.22,.07,.39,.86,.219);
+    } else if (kind === "tee" && !back) patch(.433,.278,.215,.255,.657,.205,.184,.147);
+    else if (kind === "tee") patch(.148,.355,.57,.638,.10,.175,.8,.68);
+    else patch(.208,.197,.549,.713,.066,.17,.868,.753);
+    const pixels = ctx.getImageData(0,0,768,1024);
+    const data = pixels.data;
+    for(let i=0;i<data.length;i+=4) {
+      const light = Math.max(data[i],data[i+1],data[i+2]);
+      const threshold = kind === "hoodie" ? 47 : 35;
+      data[i+3] = Math.min(data[i+3], Math.max(0,(light-threshold)*7));
+      const gain = kind === "hoodie" ? 1.36 : kind === "jersey" ? 1.75 : 1.1;
+      for(let j=0;j<3;j++) data[i+j] *= gain;
+    }
+    ctx.putImageData(pixels,0,0);
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 8;
+    return texture;
+  },[photo,kind,back]);
+  useEffect(()=>()=>print.dispose(),[print]);
+  return <meshStandardMaterial map={print} transparent depthWrite={false} roughness={0.86} />;
+}
 
-function DetailedGarment({ kind, color, accent }: { kind: GarmentKind; color: string; accent: string }) {
-  const { scene } = useGLTF("/models/dime-garment-kit.glb");
-  const model = useMemo(() => {
-    const copy = cloneNamedModel(scene, GARMENT_NODE_NAMES[kind]);
-    copy.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
-      const materials = sourceMaterials.map((source) => {
-        const next = source.clone();
-        if (next instanceof THREE.MeshStandardMaterial) {
-          if (source.name.startsWith("FABRIC_PRIMARY")) next.color.set(color);
-          if (source.name.includes("GARMENT_ACCENT_LIME") || source.name.includes("Acid_Lime")) {
-            next.color.set(accent);
-            next.emissive.set(accent);
-            next.emissiveIntensity = 0.16;
-          }
-        }
-        return next;
-      });
-      object.material = Array.isArray(object.material) ? materials : materials[0];
-      object.castShadow = sourceMaterials.some((source) => source.name.startsWith("FABRIC_PRIMARY"));
-      object.receiveShadow = false;
-    });
-    return copy;
-  }, [accent, color, kind, scene]);
-  return <primitive object={model} dispose={null} />;
+function Cloth({kind, back, color}: {kind:GarmentKind; back:boolean; color:string}) {
+  const hoodie = kind === "hoodie";
+  const geometry = useMemo(()=>{
+    const cloth = new THREE.PlaneGeometry(1,1,56,48);
+    const p = cloth.attributes.position;
+    for(let i=0;i<p.count;i++){
+      const u=p.getX(i)*2, v=.5-p.getY(i);
+      const x=u*(.255-.018*Math.sin(v*3.8));
+      const y=.36-v*.746-.058*Math.abs(u)*(1-v)+.006*Math.sin(10*u)*v;
+      const z=.052+.019*(1-u*u)+(.007+.009*v)*Math.sin(13*u+v*1.6)+.005*Math.cos(22*u-v*3);
+      p.setXYZ(i,x,y,z);
+    }
+    cloth.computeVertexNormals();
+    return cloth;
+  },[]);
+  useEffect(()=>()=>geometry.dispose(),[geometry]);
+  const ink = kind==="tee" || (kind==="jersey" && !back) || (hoodie && back);
+  return <group rotation={[0, Math.PI/2, 0]}>
+    <RoundedBox args={[.476,.703,.065]} radius={.047} position={[0,-.036,0]} castShadow><meshStandardMaterial color={color} /></RoundedBox>
+    <mesh geometry={geometry} castShadow receiveShadow><meshStandardMaterial color={color} roughness={.91} side={THREE.DoubleSide}/></mesh>
+    {ink && <ModelBoundary fallback={null}><Suspense fallback={null}><mesh geometry={geometry} position={[0,0,.0015]}><Print kind={kind} back={back}/></mesh></Suspense></ModelBoundary>}
+    {[-1,1].map(s=><group key={s} position={[s*.214,.268,0]} rotation={[0,0,s*(hoodie ? .19 : 1.05)]}>
+      <RoundedBox args={[.178,hoodie ? .65 : .221,.101]} radius={.035} position={[0,hoodie?-.29:-.092,0]} castShadow><meshStandardMaterial color={color} roughness={.93}/></RoundedBox>
+      <RoundedBox args={[.177,.025,.103]} radius={.012} position={[0,hoodie?-.606:-.19,0]}><meshStandardMaterial color={kind==="jersey"?"#eeeae1":color}/></RoundedBox>
+    </group>)}
+    {kind === "jersey" ? [-1,1].map(s=><RoundedBox key={s} args={[.019,.121,.014]} radius={.006} position={[s*.043,.32,.084]} rotation={[0,0,-s*.88]}><meshStandardMaterial color="#f5f4ef"/></RoundedBox>) : <mesh position={[0,.345,.076]} scale={[1,.52,1]}><torusGeometry args={[.078,.013,10,40]}/><meshStandardMaterial color={"#101012"}/></mesh>}
+    {hoodie && <mesh position={[0,.336,back ? .079 : -.045]} scale={[.137,.104,.066]} castShadow><sphereGeometry args={[1,32,20]}/><meshStandardMaterial color={color} roughness={1}/></mesh>}
+    {kind==="work" && <>
+      <RoundedBox args={[.024,.69,.012]} radius={.005} position={[0,-.013,.08]}><meshStandardMaterial color="#272628"/></RoundedBox>
+      {Array.from({length:6},(_,i)=><mesh key={i} position={[0,.246-i*.109,.091]}><sphereGeometry args={[.009,16,10]}/><meshStandardMaterial color="#3b3937" metalness={.42}/></mesh>)}
+      {[-1,1].map(s=><group key={s}>
+        <RoundedBox args={[.16,.145,.014]} radius={.007} position={[s*.127,.093,.086]}><meshStandardMaterial color="#252427"/></RoundedBox>
+        <RoundedBox args={[.165,.049,.015]} radius={.006} position={[s*.127,.144,.097]}><meshStandardMaterial color="#302f32"/></RoundedBox>
+        <mesh position={[s*.127,.138,.108]}><sphereGeometry args={[.009]}/><meshStandardMaterial color="#141316"/></mesh>
+        <RoundedBox args={[.084,.115,.024]} radius={.01} rotation={[0,0,s*.53]} position={[s*.071,.313,.082]}><meshStandardMaterial color="#343337"/></RoundedBox>
+      </group>)}
+    </>}
+    <mesh position={[0,.417,0]}><torusGeometry args={[.054,.006,8,28,Math.PI*1.45]}/><meshStandardMaterial color="#736e66" metalness={.7}/></mesh>
+    <mesh position={[0,.361,0]}><cylinderGeometry args={[.006,.006,.112]}/><meshStandardMaterial color="#736e66" metalness={.7}/></mesh>
+  </group>;
 }
 
 function ProductFrame({ product, position, rotation = [0, 0, 0], size = [1.87, 2.5], onSelect }: {
@@ -424,58 +470,9 @@ function ConcreteCounter() {
   );
 }
 
-function GarmentFallback({ color, accent, kind }: { color: string; accent: string; kind: GarmentKind }) {
-  return (
-    <group>
-      <RoundedBox args={[0.075, 0.84, 0.58]} radius={0.055} smoothness={3} castShadow><meshStandardMaterial color={color} roughness={0.8} /></RoundedBox>
-      <RoundedBox args={[0.06, 0.48, 0.2]} radius={0.04} smoothness={2} position={[0, 0.08, 0.36]} rotation={[0.2, 0, 0]}><meshStandardMaterial color={color} roughness={0.8} /></RoundedBox>
-      <RoundedBox args={[0.06, 0.48, 0.2]} radius={0.04} smoothness={2} position={[0, 0.08, -0.36]} rotation={[-0.2, 0, 0]}><meshStandardMaterial color={color} roughness={0.8} /></RoundedBox>
-      <mesh position={[0.047, -0.1, 0]}><boxGeometry args={[0.012, kind === "jersey" ? 0.34 : 0.18, kind === "work" ? 0.3 : 0.22]} /><meshStandardMaterial color={accent} roughness={0.54} /></mesh>
-    </group>
-  );
-}
-
-function DetailedHangingTshirt({ color }: { color: string }) {
-  const { scene } = useGLTF("/models/hanging-tshirt.glb");
-  const model = useMemo(() => {
-    const copy = scene.clone(true);
-    const fabric = new THREE.MeshStandardMaterial({ color, roughness: 0.76, metalness: 0.02, side: THREE.DoubleSide });
-    copy.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      object.material = fabric;
-      object.castShadow = true;
-      object.receiveShadow = false;
-    });
-    return copy;
-  }, [color, scene]);
-  return <primitive object={model} />;
-}
-
-function GarmentDetails({ kind, accent }: { kind: GarmentKind; accent: string }) {
-  return (
-    <group position={[0.035, 0, 0]}>
-      {kind === "work" && <>
-        {[-0.15, 0.15].map((z) => <RoundedBox key={z} args={[0.014, 0.18, 0.22]} radius={0.018} smoothness={2} position={[0, 0.02, z]}><meshStandardMaterial color={accent} roughness={0.62} /></RoundedBox>)}
-        <mesh position={[0.009, -0.35, 0]}><boxGeometry args={[0.009, 0.018, 0.58]} /><meshStandardMaterial color="#eee9df" roughness={0.65} /></mesh>
-      </>}
-      {kind === "jersey" && <>
-        <mesh position={[0.006, 0.02, 0]}><boxGeometry args={[0.012, 0.48, 0.22]} /><meshStandardMaterial color={accent} roughness={0.58} /></mesh>
-        {[-0.27, 0.27].map((z) => <mesh key={z} position={[0.005, 0.08, z]}><boxGeometry args={[0.01, 0.52, 0.035]} /><meshStandardMaterial color="#e9dfca" roughness={0.62} /></mesh>)}
-      </>}
-      {kind === "tee" && <RoundedBox args={[0.014, 0.2, 0.3]} radius={0.025} smoothness={2} position={[0, -0.03, 0]}><meshStandardMaterial color={accent} roughness={0.56} /></RoundedBox>}
-      {kind === "hoodie" && <>
-        <mesh position={[0.004, 0.34, 0]} rotation={[0, Math.PI / 2, 0]}><torusGeometry args={[0.16, 0.04, 10, 28, Math.PI * 1.72]} /><meshStandardMaterial color={accent} roughness={0.82} /></mesh>
-        {[-0.075, 0.075].map((z) => <mesh key={z} position={[0.018, 0.18, z]}><cylinderGeometry args={[0.008, 0.008, 0.3, 8]} /><meshStandardMaterial color="#eee9df" roughness={0.5} /></mesh>)}
-        <RoundedBox args={[0.014, 0.17, 0.34]} radius={0.028} smoothness={2} position={[0, -0.19, 0]}><meshStandardMaterial color={accent} roughness={0.8} /></RoundedBox>
-      </>}
-    </group>
-  );
-}
-
-function Garment({ product, color, accent, position, phase, kind, onSelect }: {
+function Garment({ product, back, position, phase, kind, onSelect }: {
   product: Product;
-  color: string;
-  accent: string;
+  back: boolean;
   position: [number, number, number];
   phase: number;
   kind: GarmentKind;
@@ -496,22 +493,17 @@ function Garment({ product, color, accent, position, phase, kind, onSelect }: {
   });
   return (
     <group position={position}>
-      <ProductHitArea size={[0.52, 1.1, 0.72]} position={[0.06, 0, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
+      <ProductHitArea size={[0.52, 1.1, 0.82]} position={[0.06, 0, 0]} onHoverChange={setHovered} onSelect={() => onSelect(product)} />
       <group ref={garment}>
-        <ModelBoundary fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
-          <Suspense fallback={<><GarmentFallback color={color} accent={accent} kind={kind} /><GarmentDetails kind={kind} accent={accent} /></>}>
-            <group scale={[1, 0.9, 0.72]}><DetailedGarment kind={kind} color={color} accent={accent} /></group>
-          </Suspense>
-        </ModelBoundary>
-        {hovered && <Html position={[0.38, 0.56, 0]} center distanceFactor={6.8} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>DETAIL 3D COLORWAY</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
+        <Cloth kind={kind} back={back} color={product.color} />
+        {hovered && <Html position={[0.38, 0.56, 0]} center distanceFactor={6.8} style={{ pointerEvents: "none" }}><div className="hero-tag active"><span>{back ? "BACK" : "FRONT"}</span><b>{product.name}</b><small>${product.price.toFixed(2)} · CLICK TO VIEW</small></div></Html>}
       </group>
     </group>
   );
 }
 
-function ApparelRack({ z, products, colors, onSelect }: { z: number; products: Product[]; colors: string[]; onSelect: (product: Product) => void }) {
-  const accents = ["#d7ff3f", "#b59a63", "#eee9df", "#9fbfd2"];
-  const kinds: GarmentKind[] = ["work", "jersey", "tee", "hoodie"];
+function ApparelRack({ z, products, onSelect }: { z: number; products: Product[]; onSelect: (product: Product) => void }) {
+  const kinds: Record<string, GarmentKind> = { resin:"work", jersey:"jersey", worldwide:"tee", hoodie:"hoodie" };
   return (
     <group position={[-5.52, 0, z]}>
       <ModelBoundary fallback={<mesh position={[0, 2.64, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow><cylinderGeometry args={[0.035, 0.035, 3.65, 12]} /><meshStandardMaterial color="#262523" metalness={0.75} roughness={0.26} /></mesh>}>
@@ -519,7 +511,7 @@ function ApparelRack({ z, products, colors, onSelect }: { z: number; products: P
           <BlenderFixture name="ApparelRail" />
         </Suspense>
       </ModelBoundary>
-      {products.map((product, index) => <Garment key={`${z}-${product.id}-${index}`} product={product} color={colors[index]} accent={accents[index]} kind={kinds[index]} phase={index * 0.9} position={[0.08 + index * 0.035, 2.12, (index - 1.5) * 0.7]} onSelect={onSelect} />)}
+      {products.map((product, index) => <Garment key={product.id} product={product} back={(product.id==="hoodie" && z > -5) || (product.id==="worldwide" && z < -5)} kind={kinds[product.id]} phase={index * 0.9} position={[0, 2.18, (index - 1.5) * 0.87]} onSelect={onSelect} />)}
     </group>
   );
 }
@@ -1128,7 +1120,7 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
           ref={light => { if (light && light.parent) { light.parent.add(light.target); light.target.position.set(x===0 ? 0 : Math.sign(x)*0.6,-4,x===0 ? -3 : -1); } }} />
       </group>)}
       <group position={[0, 2.55, -8.1]}>{featured.map((product, index) => <ModelBoundary key={product.id} fallback={null}><Suspense fallback={null}><ProductFrame product={product} position={[(index - 1.5) * 2.45, 0, 0]} onSelect={onSelect} /></Suspense></ModelBoundary>)}</group>
-      <ConcreteCounter /><ApparelRack z={-2.8} products={featured} colors={["#ebe7dc", "#d26049", "#161716", "#9cc2af"]} onSelect={onSelect} /><ApparelRack z={-6.35} products={featured} colors={["#c0ab83", "#6f89a0", "#e8e5df", "#9a5968"]} onSelect={onSelect} />
+      <ConcreteCounter /><ApparelRack z={-2.8} products={featured} onSelect={onSelect} /><ApparelRack z={-6.35} products={featured} onSelect={onSelect} />
       <SunglassesDisplay product={ruby} position={[3.15, 0, -2.35]} lensColor="#e24553" onSelect={onSelect} />
       <SunglassesDisplay product={aqua} position={[4.95, 0, -2.9]} lensColor="#42c6de" onSelect={onSelect} />
       <AviatorDisplay product={aviator} position={[3.75, 0, -4.7]} onSelect={onSelect} />
