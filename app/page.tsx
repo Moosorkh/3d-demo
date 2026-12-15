@@ -65,7 +65,7 @@ const PRODUCTS: Product[] = [
 ];
 
 const VIEWS: Record<ViewName, { position: [number, number, number]; target: [number, number, number]; label: string }> = {
-  overview: { position: [9.6, 5.4, 11.2], target: [0, 1.45, -3.1], label: "STORE OVERVIEW" },
+  overview: { position: [2.25, 2.62, 5.08], target: [-0.55, 2.2, -4.6], label: "STORE OVERVIEW" },
   new: { position: [0.25, 2.7, 4.7], target: [0, 2.15, -7.7], label: "THE NEW DROP" },
   apparel: { position: [-2.6, 2.35, 0.2], target: [-5.35, 1.85, -4.5], label: "APPAREL WALL" },
   accessories: { position: [1.15, 2.25, 0.3], target: [4.15, 1.3, -3.15], label: "EYEWEAR & ACCESSORIES" },
@@ -486,7 +486,9 @@ function Garment({ product, color, accent, position, phase, kind, onSelect }: {
   useCursor(hovered);
   useFrame((state, delta) => {
     if (!garment.current) return;
-    const hoverTilt = hovered ? Math.sin(state.clock.elapsedTime * 1.1 + phase) * 0.008 : 0;
+    const time = state.clock.elapsedTime;
+    const breeze = Math.sin(time * 1.45 + phase) + 0.38 * Math.sin(time * 2.3 + phase * 3);
+    const hoverTilt = breeze * (hovered ? 0.033 : 0.009);
     garment.current.rotation.x = THREE.MathUtils.damp(garment.current.rotation.x, hoverTilt, 8, delta);
     garment.current.position.x = THREE.MathUtils.damp(garment.current.position.x, hovered ? 0.12 : 0, 8, delta);
     const scale = THREE.MathUtils.damp(garment.current.scale.x, hovered ? 1.045 : 1, 9, delta);
@@ -532,23 +534,18 @@ function SunglassesDisplay({ product, position, lensColor, onSelect }: { product
   useCursor(hovered);
   useFrame((state, delta) => {
     if (glasses.current) {
-      if (isAquamarine) {
-        const presentationYaw = -0.87 + Math.sin(state.clock.elapsedTime * 0.42) * (hovered ? 0.085 : 0.045);
-        glasses.current.rotation.y = THREE.MathUtils.damp(glasses.current.rotation.y, presentationYaw, hovered ? 6 : 3.5, delta);
-        glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 0.8) * 0.006 + (hovered ? 0.065 : 0);
-      } else if (isRuby) {
-        const presentationYaw = -0.67 + Math.sin(state.clock.elapsedTime * 0.4) * (hovered ? 0.08 : 0.045);
-        glasses.current.rotation.y = THREE.MathUtils.damp(glasses.current.rotation.y, presentationYaw, hovered ? 6 : 3.5, delta);
-        glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 0.78) * 0.006 + (hovered ? 0.065 : 0);
-      } else {
-        glasses.current.rotation.y += delta * (hovered ? 0.72 : 0.22);
-        glasses.current.position.y = displayHeight + Math.sin(state.clock.elapsedTime * 1.25) * 0.045 + (hovered ? 0.11 : 0);
-      }
+      const t = state.clock.elapsedTime;
+      const yaw = (isAquamarine ? -0.87 : -0.67) + Math.sin(t * 0.48 + position[0]) * 0.105;
+      const facing = Math.atan2(state.camera.position.x - position[0], state.camera.position.z - position[2]);
+      const current = glasses.current.rotation;
+      const offset = (hovered ? facing : yaw) - current.y;
+      current.y += Math.atan2(Math.sin(offset), Math.cos(offset)) * (1 - Math.exp(-5 * delta));
+      current.x = THREE.MathUtils.damp(current.x, hovered ? -0.12 : 0, 6, delta);
+      glasses.current.position.y = THREE.MathUtils.damp(glasses.current.position.y, displayHeight + (hovered ? 0.09 : 0), 7, delta);
     }
     if (pulse.current) {
-      const scale = 1 + ((state.clock.elapsedTime * 0.65) % 1) * 0.75;
-      pulse.current.scale.setScalar(scale);
-      (pulse.current.material as THREE.MeshBasicMaterial).opacity = (isAquamarine ? 0.16 : isRuby ? 0.18 : 0.42) * (2 - scale);
+      const halo = pulse.current.material as THREE.MeshBasicMaterial;
+      halo.opacity = THREE.MathUtils.damp(halo.opacity, hovered ? 0.38 : 0.045, 5, delta);
     }
   });
   return (
@@ -612,8 +609,8 @@ function AviatorDisplay({ product, position, onSelect }: { product: Product; pos
   useCursor(hovered);
   useFrame((state, delta) => {
     if (!model.current) return;
-    model.current.rotation.y += delta * (hovered ? 0.68 : 0.16);
-    model.current.position.y = 1.55 + Math.sin(state.clock.elapsedTime * 1.15) * 0.045 + (hovered ? 0.1 : 0);
+    model.current.rotation.y = THREE.MathUtils.damp(model.current.rotation.y, hovered ? -0.3 : -0.58 + Math.sin(state.clock.elapsedTime * 0.52) * 0.2, 5, delta);
+    model.current.position.y = THREE.MathUtils.damp(model.current.position.y, hovered ? 1.65 : 1.55, 7, delta);
   });
   return (
     <group position={position}>
@@ -822,20 +819,37 @@ function ArtDeckWall() {
   );
 }
 
+type Finish = "wood_table_001" | "concrete_floor_02" | "plastered_wall_02";
+
+function ScannedFinish({ name }: { name: Finish }) {
+  const [map, normalMap, roughnessMap] = useTexture(["diff", "nor_gl", "rough"].map(kind => `/environment/${name}_${kind}.jpg`));
+  const wood = name === "wood_table_001";
+  const floor = name === "concrete_floor_02";
+  useMemo(() => {
+    map.colorSpace = THREE.SRGBColorSpace;
+    for (const texture of [map, normalMap, roughnessMap]) {
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(wood ? 4 : floor ? 3 : 3.5, wood ? 1.5 : floor ? 6 : 1.75);
+      texture.rotation = wood ? Math.PI / 2 : 0;
+      texture.anisotropy = 8;
+      texture.needsUpdate = true;
+    }
+  }, [map, normalMap, roughnessMap, wood, floor]);
+  const strength = wood ? 0.42 : floor ? 0.24 : 0.32;
+  return <meshStandardMaterial map={map} normalMap={normalMap} normalScale={[strength, strength]} roughnessMap={roughnessMap}
+    color={wood ? "#b77b56" : "#fff9ee"} roughness={wood ? 0.72 : floor ? 0.58 : 1} />;
+}
+
+function FinishMaterial({ name, base }: { name: Finish; base: string }) {
+  const fallback = <meshStandardMaterial color={base} roughness={0.68} />;
+  return <ModelBoundary fallback={fallback}><Suspense fallback={fallback}><ScannedFinish name={name} /></Suspense></ModelBoundary>;
+}
+
 function WoodWallDetails() {
-  const grain = useMemo(() => Array.from({ length: 36 }, (_, index) => ({
-    x: -6.16 + index * 0.352,
-    y: 3.45 + Math.sin(index * 2.17) * 0.18,
-    height: 5.7 + (index % 4) * 0.24,
-    tone: index % 3 === 0 ? "#2d1712" : index % 2 ? "#68402d" : "#3d2119",
-    opacity: 0.22 + (index % 5) * 0.035,
-  })), []);
   return (
     <group>
-      {grain.map((line, index) => <mesh key={index} position={[line.x, line.y, -8.295]} rotation={[0, 0, Math.sin(index) * 0.012]}>
-        <boxGeometry args={[index % 6 === 0 ? 0.018 : 0.009, line.height, 0.018]} /><meshBasicMaterial color={line.tone} transparent opacity={line.opacity} />
-      </mesh>)}
-      {[1.38, 3.5, 5.58].map((y) => <mesh key={y} position={[0, y, -8.285]}><boxGeometry args={[12.65, 0.022, 0.025]} /><meshBasicMaterial color="#2b1712" transparent opacity={0.52} /></mesh>)}
+      {[-6.36, 6.32].map(x => <mesh key={x} position={[x, 0.09, -1.5]}><boxGeometry args={[0.08, 0.18, 14]} /><meshStandardMaterial color="#282623" metalness={0.55} /></mesh>)}
+      <mesh position={[0, 0.09, -8.28]}><boxGeometry args={[12.8, 0.18, 0.12]} /><meshStandardMaterial color="#282623" /></mesh>
       <mesh position={[0, 6.18, -8.18]}><boxGeometry args={[11.8, 0.055, 0.08]} /><meshStandardMaterial color="#fff1cf" emissive="#ffcc77" emissiveIntensity={3.2} /></mesh>
       <pointLight position={[0, 5.92, -7.72]} color="#ffd69a" intensity={2.2} distance={6.2} />
     </group>
@@ -940,10 +954,8 @@ function FloorTiles({ onTravel }: { onTravel: (point: THREE.Vector3) => void }) 
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow onClick={handleClick}>
-        <planeGeometry args={[13, 26]} /><meshStandardMaterial color="#dedbd4" roughness={0.94} />
+        <planeGeometry args={[13, 26]} /><FinishMaterial name="concrete_floor_02" base="#cac6be" />
       </mesh>
-      {Array.from({ length: 14 }, (_, index) => -6.5 + index).map((x) => <mesh key={`x-${x}`} position={[x, 0.012, -1.5]}><boxGeometry args={[0.012, 0.012, 14]} /><meshBasicMaterial color="#c6c2ba" transparent opacity={0.5} /></mesh>)}
-      {Array.from({ length: 15 }, (_, index) => -8.5 + index).map((z) => <mesh key={`z-${z}`} position={[0, 0.012, z]}><boxGeometry args={[13, 0.012, 0.012]} /><meshBasicMaterial color="#c6c2ba" transparent opacity={0.5} /></mesh>)}
       <mesh ref={marker} position={destination} rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.18, 0.25, 36]} /><meshBasicMaterial color="#d7ff3f" transparent opacity={0.9} depthWrite={false} /></mesh>
     </group>
   );
@@ -1073,10 +1085,10 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
   return (
     <>
       <color attach="background" args={["#d9d6ce"]} /><fog attach="fog" args={["#d9d6ce", 17, 32]} />
-      <ambientLight intensity={0.58} /><hemisphereLight args={["#eef5ff", "#71503d", 0.52]} />
+      <hemisphereLight args={["#f4f7ff", "#ac7852", 0.65]} />
       <directionalLight
-        position={[5, 11, 7]}
-        intensity={2.5}
+        position={[10, 7, 3]}
+        color="#fff2dd" intensity={2.85} shadow-radius={3}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-camera-near={1}
@@ -1089,20 +1101,29 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
         shadow-bias={-0.00025}
       />
       <FloorTiles onTravel={travelTo} />
-      <mesh position={[0, 3.5, -8.5]} receiveShadow><boxGeometry args={[13, 7, 0.3]} /><meshStandardMaterial color="#4c2c20" roughness={0.67} /></mesh>
+      <mesh position={[0, 3.5, -8.5]} receiveShadow><boxGeometry args={[13, 7, 0.3]} /><FinishMaterial name="wood_table_001" base="#613e28" /></mesh>
       {[-4.35, -2.17, 0, 2.17, 4.35].map((x, index) => <mesh key={x} position={[x, 3.5, -8.31]}><boxGeometry args={[0.045, 7, 0.05]} /><meshStandardMaterial color={index % 2 ? "#341d16" : "#5a3425"} /></mesh>)}
       <WoodWallDetails /><BrandSign />
-      <mesh position={[-6.5, 3.5, -1.5]}><boxGeometry args={[0.28, 7, 14]} /><meshStandardMaterial color="#77756f" roughness={0.92} /></mesh>
+      <mesh receiveShadow position={[-6.5, 3.5, -1.5]}><boxGeometry args={[0.28, 7, 14]} /><FinishMaterial name="plastered_wall_02" base="#aaa59c" /></mesh>
       <mesh position={[6.5, 3.5, -1.5]}><boxGeometry args={[0.2, 7, 14]} /><meshPhysicalMaterial color="#b8c1bd" transparent opacity={0.22} roughness={0.08} transmission={0.58} /></mesh>
-      {[-6, -3, 0, 3].map((z) => <mesh key={z} position={[6.35, 3.5, z]}><boxGeometry args={[0.17, 7, 0.07]} /><meshStandardMaterial color="#333a38" metalness={0.72} /></mesh>)}
-      {[[-2.5, "#b5b7b3"], [0.8, "#8d918f"], [3.7, "#b2aea7"]].map(([z, color], index) => <group key={index} position={[6.85, 0, z as number]}><mesh position={[0, 1.8, 0]}><boxGeometry args={[0.5, 3.6, 1.4]} /><meshStandardMaterial color={color as string} /></mesh></group>)}
+      {[-8.3,-6,-3,0,3,5.4].map(z => <mesh castShadow key={z} position={[6.35,3.5,z]}><boxGeometry args={[0.17,7,0.095]} /><meshStandardMaterial color="#202421" metalness={0.72} /></mesh>)}
+      {[0.64, 4.8, 6.9].map(y => <mesh castShadow key={y} position={[6.35,y,-1.5]}><boxGeometry args={[0.16,0.11,14]} /><meshStandardMaterial color="#242825" metalness={0.6} /></mesh>)}
+      <mesh position={[6.36,0.3,-1.5]}><boxGeometry args={[0.26,0.6,14]} /><meshStandardMaterial color="#aaa69c" /></mesh>
+      <mesh position={[6.23,0.65,-1.5]}><boxGeometry args={[0.54,0.075,14]} /><meshStandardMaterial color="#61432d" /></mesh>
       <mesh position={[0, 7, -1.5]} rotation={[Math.PI / 2, 0, 0]}><planeGeometry args={[13, 14]} /><meshStandardMaterial color="#242627" roughness={0.88} /></mesh>
-      {[-4.2, -1.4, 1.4, 4.2].map((x) => <mesh key={x} position={[x, 6.65, -2]} rotation={[0, 0, Math.PI / 2]}><cylinderGeometry args={[0.12, 0.12, 12, 20]} /><meshStandardMaterial color="#747775" metalness={0.82} roughness={0.28} /></mesh>)}
+      {[-4.2, -1.4, 1.4, 4.2].map((x) => <mesh key={x} position={[x, 6.65, -2]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.065, 0.065, 13, 20]} /><meshStandardMaterial color="#747775" metalness={0.82} roughness={0.28} /></mesh>)}
       {[-5.9, -2.1, 1.7].map((z, index) => <CeilingFan key={z} position={[index % 2 ? 2 : -1.5, 6.45, z]} speed={0.75 + index * 0.15} />)}
-      {[-4.2, -1.4, 1.4, 4.2].map((x) => <group key={x} position={[x, 6.42, -2]}>{[-5.5, -1.8, 1.8].map((z) => <mesh key={z} position={[0, 0, z]} rotation={[Math.PI / 2, 0, 0]}><cylinderGeometry args={[0.12, 0.15, 0.22, 18]} /><meshStandardMaterial color="#171817" emissive="#fff1c6" emissiveIntensity={1.6} /></mesh>)}</group>)}
-      <spotLight position={[-4.8, 6.2, -1.5]} target-position={[-5.3, 1.7, -4]} intensity={2.2} angle={0.48} penumbra={0.75} color="#fff0d0" distance={10} />
-      <spotLight position={[4.8, 6.1, -2.5]} target-position={[4.4, 1.2, -4.5]} intensity={2.4} angle={0.5} penumbra={0.78} color="#e5f5ff" distance={10} />
-      <group position={[0, 2.55, -8.1]}>{featured.map((product, index) => <ProductFrame key={product.id} product={product} position={[(index - 1.5) * 2.45, 0, 0]} onSelect={onSelect} />)}</group>
+      {[-4.2,-1.4,1.4,4.2].map(x => <group key={x} position={[x,6.43,-2]}>
+        {[-5.5,-1.8,1.8,5.4].map(z => <group key={z} position={[0,0,z]}>
+          <mesh><cylinderGeometry args={[0.115,0.135,0.38,24]} /><meshStandardMaterial color="#18191a" metalness={0.6} /></mesh>
+          <mesh position={[0,-0.191,0]}><cylinderGeometry args={[0.109,0.109,0.008,24]} /><meshStandardMaterial emissive="#ffdcab" emissiveIntensity={3} /></mesh>
+        </group>)}
+      </group>)}
+      {[-4.2,0,4.2].map(x => <group key={x} position={[x,6.2,x===0 ? -5 : -2.8]}>
+        <spotLight intensity={x===0 ? 76 : 48} angle={0.68} penumbra={0.86} distance={11} color={x>0 ? "#f2faff" : "#ffdfb3"}
+          ref={light => { if (light && light.parent) { light.parent.add(light.target); light.target.position.set(x===0 ? 0 : Math.sign(x)*0.6,-4,x===0 ? -3 : -1); } }} />
+      </group>)}
+      <group position={[0, 2.55, -8.1]}>{featured.map((product, index) => <ModelBoundary key={product.id} fallback={null}><Suspense fallback={null}><ProductFrame product={product} position={[(index - 1.5) * 2.45, 0, 0]} onSelect={onSelect} /></Suspense></ModelBoundary>)}</group>
       <ConcreteCounter /><ApparelRack z={-2.8} products={featured} colors={["#ebe7dc", "#d26049", "#161716", "#9cc2af"]} onSelect={onSelect} /><ApparelRack z={-6.35} products={featured} colors={["#c0ab83", "#6f89a0", "#e8e5df", "#9a5968"]} onSelect={onSelect} />
       <SunglassesDisplay product={ruby} position={[3.15, 0, -2.35]} lensColor="#e24553" onSelect={onSelect} />
       <SunglassesDisplay product={aqua} position={[4.95, 0, -2.9]} lensColor="#42c6de" onSelect={onSelect} />
@@ -1113,7 +1134,8 @@ function Store({ view, navRequest, controlsRef, onSelect, onTravel, onInteract }
       <ArtDeckWall />
       <MerchTable />
       {[[-0.78, -2.4], [0.78, -3.8], [-0.78, -5.2]].map(([x, z], index) => <group key={index} position={[x, 0, z]}><mesh position={[0, 0.42, 0]}><cylinderGeometry args={[0.24, 0.28, 0.84, 20]} /><meshStandardMaterial color="#31322f" metalness={0.55} /></mesh><mesh position={[0, 0.87, 0]}><cylinderGeometry args={[0.43, 0.43, 0.08, 24]} /><meshStandardMaterial color="#5c4939" /></mesh></group>)}
-      <ContactShadows frames={1} position={[0, 0.02, -2]} opacity={0.46} scale={18} blur={2.6} far={9} /><Environment files="/environment/empty-warehouse-1k.hdr" />
+      <ContactShadows frames={1} position={[0, 0.014, -2]} opacity={0.58} scale={18} blur={2.1} far={3} resolution={512} />
+      <ModelBoundary fallback={null}><Suspense fallback={null}><Environment environmentIntensity={0.52} files="/environment/empty-warehouse-1k.hdr" /></Suspense></ModelBoundary>
       <CameraControls
         ref={controlsRef}
         makeDefault
@@ -1426,8 +1448,8 @@ export default function Home() {
       </nav>
 
       <section ref={sceneWrapRef} className="scene-wrap" aria-label="Interactive 3D Dime store">
-        <Canvas shadows camera={{ position: [9.6, 5.4, 11.2], fov: 42 }} dpr={[1, 1.75]} gl={{ antialias: true, powerPreference: "high-performance" }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.08; }}>
-          <Suspense fallback={null}><Store view={view} navRequest={navRequest} controlsRef={controlsRef} onSelect={setSelected} onTravel={() => { setStarted(true); setLocationLabel("FREE EXPLORE"); }} onInteract={() => setHelpOpen(false)} /></Suspense>
+        <Canvas fallback={<p>Enable WebGL to explore the 3D store.</p>} shadows camera={{ position: [3.05, 2.85, 5.15], fov: 50 }} dpr={[1, 1.75]} gl={{ antialias: true, powerPreference: "high-performance" }} onCreated={({ gl }) => { gl.toneMapping = THREE.ACESFilmicToneMapping; gl.toneMappingExposure = 1.08; }}>
+          <Suspense fallback={<Html center>Loading store…</Html>}><Store view={view} navRequest={navRequest} controlsRef={controlsRef} onSelect={setSelected} onTravel={() => { setStarted(true); setLocationLabel("FREE EXPLORE"); }} onInteract={() => setHelpOpen(false)} /></Suspense>
         </Canvas>
       </section>
 
